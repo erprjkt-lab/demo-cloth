@@ -5,10 +5,10 @@ import { DeleteOutlined } from "@ant-design/icons";
 import { Button, Drawer, Form, Input, InputNumber, Modal, Radio, Select } from "antd";
 import { useRun, useScreen } from "@/components/ui";
 import { FONT_DISPLAY } from "@/lib/theme";
-import { QC_ISSUE_LABEL, QC_ISSUE_TYPES, type JobStatus } from "@/lib/jobs";
+import { jobNo, QC_ISSUE_LABEL, QC_ISSUE_TYPES, type JobStatus } from "@/lib/jobs";
 import { confirmReceipt } from "./actions";
 
-type Job = { id: string; no: number; title: string; jobber: string; pieces: number | null; due: number | null; fix: string | null };
+type Job = { id: string; no: number; catalog: string | null; jobber: string; pieces: number | null; due: number | null; fix: string | null };
 
 /** − [ n ] + : big enough for a thumb, and the number can still be typed. */
 function Counter({ value, onChange, max, id }: { value?: number | null; onChange?: (v: number | null) => void; max?: number; id?: string }) {
@@ -90,7 +90,7 @@ export function QcModal({ job, onClose, onDone }: { job: Job | null; onClose: ()
       <div>
         <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 20, fontWeight: 700 }}>Receive &amp; QC</h2>
         <p style={{ margin: "4px 0 0", fontSize: 14, color: "#475569" }}>
-          {job.jobber} sent back {job.title}.
+          {job.jobber} sent back {[jobNo(job.no), job.catalog].filter(Boolean).join(" · ")}.
           {sent !== null && (job.fix && sent !== job.pieces ? ` ${fmt(sent)} of ${fmt(job.pieces!)} pieces went back for rework.` : ` ${fmt(sent)} pieces were sent.`)}
         </p>
       </div>

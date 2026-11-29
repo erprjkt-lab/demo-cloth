@@ -5,11 +5,9 @@ import { useRouter } from "next/navigation";
 import { RightOutlined } from "@ant-design/icons";
 import { Button, Card } from "antd";
 import { DataTable, Due, JobStatusDot, Ledger, PageHeader, useScreen } from "@/components/ui";
-import { dueLabel } from "@/lib/format";
-import { FONT_DISPLAY } from "@/lib/theme";
 import { jobNo, type JobStatus } from "@/lib/jobs";
 
-type Running = { id: string; no: number; title: string; status: JobStatus; dueDate: Date | null; jobber: string };
+type Running = { id: string; no: number; catalog: string | null; status: JobStatus; dueDate: Date | null; jobber: string };
 type Upcoming = { id: string; title: string; dueAt: Date; assignedTo: string };
 
 const panelHead: React.CSSProperties = { margin: 0, fontSize: 16, fontWeight: 600 };
@@ -30,14 +28,6 @@ export function Dashboard({
 }) {
   const router = useRouter();
   const { phone, desktop } = useScreen();
-  // ponytail: counted from the 50 most urgent running jobs loaded; fine while overdue jobs are fewer than that.
-  const overdue = running.filter((j) => j.dueDate && dueLabel(new Date(j.dueDate)).tone === "overdue").length;
-  const stats = [
-    { label: "Running jobs", n: counts.running, href: "/jobs" },
-    { label: "Overdue", n: overdue, href: "/jobs", tone: overdue ? "#B91C1C" : undefined },
-    { label: "To receive & QC", n: counts.toReceive, href: "/jobs?tab=receive" },
-    { label: "Drafts to approve", n: counts.drafts, href: "/jobs?tab=drafts" },
-  ];
   const todo = [
     { n: counts.drafts, text: counts.drafts === 1 ? "draft to approve" : "drafts to approve", href: "/jobs?tab=drafts" },
     { n: counts.toReceive, text: counts.toReceive === 1 ? "job to receive and check" : "jobs to receive and check", href: "/jobs?tab=receive" },
@@ -57,31 +47,17 @@ export function Dashboard({
         }
       />
 
-      {/* Stats strip: one panel, four cells (2 × 2 on phones). */}
-      <Card styles={{ body: { padding: 0, display: "grid", gridTemplateColumns: phone ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))" } }} style={{ marginBottom: phone ? 16 : 24 }}>
-        {stats.map((s, i) => (
-          <Link
-            key={s.label}
-            href={s.href}
-            style={{
-              padding: phone ? "16px" : "20px 24px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 6,
-              color: "inherit",
-              borderLeft: (phone ? i % 2 : i) ? "1px solid #EEF2F6" : undefined,
-              borderTop: phone && i > 1 ? "1px solid #EEF2F6" : undefined,
-            }}
-          >
-            <span style={{ fontSize: 14, color: "#475569" }}>{s.label}</span>
-            <span style={{ fontFamily: FONT_DISPLAY, fontSize: phone ? 26 : 30, fontWeight: 700, lineHeight: 1, color: s.tone ?? "#0F172A" }}>{s.n}</span>
-          </Link>
-        ))}
-      </Card>
-
       <div style={{ display: "grid", gridTemplateColumns: desktop ? "minmax(0, 2fr) minmax(0, 1fr)" : "minmax(0, 1fr)", gap: phone ? 16 : 24, alignItems: "start" }}>
         <DataTable<Running>
-          cardTitle="Running job work"
+          cardTitle={
+            // Total from the database: the table itself loads at most 50 rows.
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+              Running job work
+              <span style={{ padding: "1px 9px", borderRadius: 999, background: "#0369A1", color: "#FFFFFF", fontSize: 13, fontWeight: 700, lineHeight: "20px" }}>
+                {counts.running}
+              </span>
+            </span>
+          }
           cardExtra={<Link href="/jobs">View all</Link>}
           data={running}
           totalLabel="running jobs"
@@ -94,10 +70,10 @@ export function Dashboard({
               key: "job",
               render: (_, j) => (
                 <div>
-                  <div style={{ fontWeight: 500 }}>{j.title}</div>
-                  <div style={{ fontSize: 13, color: "#475569", marginTop: 2 }}>
+                  <div style={{ fontWeight: 600 }}>
                     <Ledger>{jobNo(j.no)}</Ledger>
                   </div>
+                  <div style={{ fontSize: 13, color: "#475569", marginTop: 2 }}>{j.catalog ?? "—"}</div>
                 </div>
               ),
             },
@@ -108,10 +84,10 @@ export function Dashboard({
           mobileRow={(j) => (
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-                <span style={{ fontSize: 15, fontWeight: 500 }}>{j.title}</span>
-                <span style={{ fontSize: 14, color: "#475569" }}>
-                  <Ledger>{jobNo(j.no)}</Ledger> · {j.jobber}
+                <span style={{ fontSize: 15, fontWeight: 600 }}>
+                  <Ledger>{jobNo(j.no)}</Ledger>
                 </span>
+                <span style={{ fontSize: 14, color: "#475569" }}>{[j.catalog, j.jobber].filter(Boolean).join(" · ")}</span>
                 <span style={{ fontSize: 14 }}>
                   <JobStatusDot status={j.status} size={7} />
                 </span>

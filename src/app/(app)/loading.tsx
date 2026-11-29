@@ -1,6 +1,5 @@
 "use client";
 
-import { usePathname } from "next/navigation";
 import { useScreen } from "@/components/ui";
 
 // Shown the moment a menu item is clicked, while the next page's data loads. It is drawn like the
@@ -20,7 +19,6 @@ const COLS = [
 ];
 
 export default function Loading() {
-  const path = usePathname();
   const { phone } = useScreen();
   const cols = phone ? COLS.slice(0, 2) : COLS;
 
@@ -33,17 +31,6 @@ export default function Loading() {
         </div>
         <Bar brand w={phone ? 96 : 140} h={40} r={8} />
       </div>
-
-      {path === "/" && (
-        <div style={{ display: "grid", gridTemplateColumns: phone ? "1fr 1fr" : "repeat(4, minmax(0, 1fr))", gap: 12, marginBottom: 16 }}>
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} style={{ background: "#FFFFFF", border: "1px solid #EEF2F6", borderRadius: 12, padding: 16 }}>
-              <Bar w="55%" h={11} style={{ marginBottom: 12 }} />
-              <Bar w="35%" h={26} />
-            </div>
-          ))}
-        </div>
-      )}
 
       <div className="dt-fill" style={{ background: "#FFFFFF", border: "1px solid #EEF2F6", borderRadius: 12, overflow: "hidden" }}>
         <div style={{ display: "flex", alignItems: "center", gap: 20, padding: "12px 16px", borderBottom: "1px solid #EEF2F6", flex: "none" }}>

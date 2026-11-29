@@ -26,10 +26,10 @@ export default async function DashboardPage() {
       select: {
         id: true,
         no: true,
-        title: true,
         status: true,
         dueDate: true,
         jobber: { select: { name: true } },
+        catalog: { select: { name: true, volume: true } },
       },
     }),
     // Open tasks due within a week, overdue ones included.
@@ -61,7 +61,7 @@ export default async function DashboardPage() {
         openIssues,
         dueReminders,
       }}
-      running={running.map((j) => ({ id: j.id, no: j.no, title: j.title, status: j.status, dueDate: j.dueDate, jobber: j.jobber.name }))}
+      running={running.map((j) => ({ id: j.id, no: j.no, catalog: j.catalog ? `${j.catalog.name} ${j.catalog.volume ?? ""}`.trim() : null, status: j.status, dueDate: j.dueDate, jobber: j.jobber.name }))}
       upcoming={upcoming.map((t) => ({ id: t.id, title: t.title, dueAt: t.dueAt!, assignedTo: t.assignedTo.name }))}
     />
   );

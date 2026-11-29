@@ -138,8 +138,12 @@ export const taskSchema = z.object({
   remindAt: z.string().datetime().nullish().transform((v) => (v ? new Date(v) : null)),
 });
 
+/** One design colour added to a catalogue straight from the job form. */
+export const designNameSchema = req("Design colour", 50);
+
 export const jobWorkSchema = z.object({
-  title: req("Job title", 200),
+  // Not asked for any more: a new job is named after its catalogue (see createJob).
+  title: z.string().trim().max(200).optional(),
   jobberId: z.string({ required_error: "Pick a jobber" }).min(1, "Pick a jobber"),
   catalogId: optId,
   pieces: z.coerce
@@ -228,4 +232,33 @@ export function estimatePieces(lines: { designId?: string; partId?: string; lump
   let total = 0;
   for (const parts of byDesign.values()) total += Math.min(...[...parts].map(([p, m]) => piecesFrom(m, perPiece[p])!));
   return total;
+}
+
+export type HoldingCell = { m: string; jobber: string };
+
+/**
+ * Catalogue "By design & part": one row per design when each of its parts is with a single
+ * jobber ("Top 78.00 (Apex) · Pant 70.00 (Surendra)"); a design whose same part is split between
+ * jobbers keeps one row per jobber, so who holds how much stays clear.
+ */
+export function groupHoldings(rows: { designId: string; design: string; jobber: string; meters: Record<string, string[]> }[]) {
+  const byDesign = new Map<string, typeof rows>();
+  for (const r of rows) byDesign.set(r.designId, [...(byDesign.get(r.designId) ?? []), r]);
+  const out: { key: string; design: string; jobbers: string; cells: Record<string, HoldingCell>; total: string }[] = [];
+  for (const [designId, rs] of byDesign) {
+    const parts = rs.flatMap((r) => Object.keys(r.meters));
+    const split = new Set(parts).size < parts.length;
+    for (const g of split ? rs.map((r) => [r]) : [rs]) {
+      const cells: Record<string, HoldingCell> = {};
+      for (const r of g) for (const [p, m] of Object.entries(r.meters)) cells[p] = { m: sumMeters(m), jobber: r.jobber };
+      out.push({
+        key: `${designId}:${g.map((r) => r.jobber).join("+")}`,
+        design: g[0].design,
+        jobbers: g.map((r) => r.jobber).join(", "),
+        cells,
+        total: sumMeters(g.flatMap((r) => Object.values(r.meters).flat())),
+      });
+    }
+  }
+  return out.sort((a, b) => a.design.localeCompare(b.design) || a.jobbers.localeCompare(b.jobbers));
 }

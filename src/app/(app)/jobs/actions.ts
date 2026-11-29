@@ -36,7 +36,8 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
   // No totals are stored; they are always summed from lumps.
   const job = await db.jobWork.create({
     data: {
-      title,
+      // Jobs are known by number and catalogue; the title (used in notifications) is the catalogue's name.
+      title: title || `${catalog.name} ${catalog.volume ?? ""}`.trim(),
       pieces,
       notes,
       dueDate: toDate(dueDate),
@@ -71,7 +72,7 @@ export async function saveJob(id: string, input: unknown): Promise<Result & { id
   if (me.role === "JOBBER") return { error: "Jobbers can only update the status of their jobs" };
   const parsed = jobWorkSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
-  const { dueDate, ...data } = parsed.data;
+  const { dueDate, title, ...data } = parsed.data;
 
   if (!(await db.jobber.findFirst({ where: { id: data.jobberId, deletedAt: null } }))) return { error: "Jobber not found" };
   if (data.catalogId && !(await db.catalog.findFirst({ where: { id: data.catalogId, deletedAt: null } }))) {
@@ -90,6 +91,7 @@ export async function saveJob(id: string, input: unknown): Promise<Result & { id
     where: { id },
     data: {
       ...data,
+      ...(title ? { title } : {}), // the form no longer edits it; keep what's stored
       dueDate: toDate(dueDate),
       // A draft's fabric hasn't left yet: it goes to whichever jobber the draft now names.
       challans: { updateMany: { where: { deletedAt: null }, data: { jobberId: data.jobberId } } },

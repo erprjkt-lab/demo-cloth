@@ -132,6 +132,8 @@ model Catalog {
   totalPieces     Int?
   photoUrl        String?
   photoPublicId   String?
+  /// Set when the finished catalogue is dispatched: it moves to the Dispatched tab and out of new-job pickers.
+  dispatchedAt    DateTime?
   deletedAt       DateTime?
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt

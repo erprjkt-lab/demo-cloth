@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requirePerm, requireUser } from "@/lib/auth";
 import { activeMasters } from "@/lib/masters";
 import { can } from "@/lib/permissions";
-import { catalogSchema, firstError, masterSchema, SIZES } from "@/lib/validation";
+import { catalogSchema, designNameSchema, firstError, masterSchema, SIZES } from "@/lib/validation";
 
 type Result = { error?: string };
 
@@ -85,6 +85,47 @@ export async function addPart(name: unknown): Promise<Result & { part?: { id: st
   const part = await db.masterItem.create({ data: { kind: "PART", name: parsed.data.name, sort: (last._max.sort ?? -1) + 1 }, select });
   revalidatePath("/admin/masters");
   return { part };
+}
+
+/** Dispatch a finished catalogue (moves it to the Dispatched tab), or move it back. */
+export async function setCatalogDispatched(id: string, dispatched: boolean): Promise<Result> {
+  await requirePerm("catalogs", "modify");
+  const r = await db.catalog.updateMany({ where: { id, deletedAt: null }, data: { dispatchedAt: dispatched ? new Date() : null } });
+  if (r.count !== 1) return { error: "Catalogue not found" };
+  revalidatePath("/catalogs");
+  revalidatePath("/catalogs/dispatched");
+  revalidatePath("/jobs/new");
+  return {};
+}
+
+/**
+ * Adds a design colour to a catalogue from the job form, keeping the catalogue's design count and
+ * total pieces in step (as saving the catalogue does). The same name, ignoring case, is reused.
+ */
+export async function addDesign(catalogId: string, colourName: unknown): Promise<Result & { design?: { id: string; colourName: string } }> {
+  const me = await requirePerm("catalogs", "modify");
+  if (me.role === "JOBBER") return { error: "Not allowed" };
+  const parsed = designNameSchema.safeParse(colourName);
+  if (!parsed.success) return { error: firstError(parsed.error) };
+  const name = parsed.data;
+
+  const catalog = await db.catalog.findFirst({ where: { id: catalogId, deletedAt: null }, select: { piecesPerDesign: true } });
+  if (!catalog) return { error: "Catalogue not found" };
+  const same = await db.design.findFirst({ where: { catalogId, colourName: { equals: name, mode: "insensitive" } }, select: { id: true, colourName: true } });
+  if (same) return { design: same };
+
+  const design = await db.$transaction(async (tx) => {
+    const d = await tx.design.create({ data: { catalogId, colourName: name }, select: { id: true, colourName: true } });
+    const designCount = await tx.design.count({ where: { catalogId } });
+    await tx.catalog.update({
+      where: { id: catalogId },
+      data: { designCount, totalPieces: catalog.piecesPerDesign === null ? null : designCount * catalog.piecesPerDesign },
+    });
+    return d;
+  });
+  revalidatePath("/catalogs");
+  revalidatePath(`/catalogs/${catalogId}`);
+  return { design };
 }
 
 export async function deleteCatalog(id: string): Promise<Result> {

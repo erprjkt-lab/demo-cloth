@@ -87,11 +87,10 @@ export function JobberDetail({
                 <DataTable<Job>
                   data={jobs}
                   totalLabel="jobs"
-                  search={(j) => `${jobNo(j.no)} ${j.title}`}
+                  search={(j) => `${jobNo(j.no)} ${j.catalog ?? ""}`}
                   searchPlaceholder="Search job"
                   columns={[
                     { title: "Job No", dataIndex: "no", render: (no) => <Link href="/jobs"><Ledger>{jobNo(no)}</Ledger></Link> },
-                    { title: "Title", dataIndex: "title" },
                     { title: "Catalogue", dataIndex: "catalog", render: (v) => v ?? "—" },
                     { title: "Pieces sent", dataIndex: "pieces", align: "right", render: (v) => count(v) },
                     { title: "Received", dataIndex: "received", align: "right", render: (v) => count(v) },
