@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
-import { CloseOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, PrinterOutlined, SwapOutlined } from "@ant-design/icons";
+import { CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
 import { Alert, App, Button, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
+import { downloadChallan } from "@/lib/download";
 import { fmtDate, fmtDateTime, thumb } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
 import {
@@ -418,7 +419,7 @@ function JobViewDrawer({
 }) {
   const run = useRun();
   const router = useRouter();
-  const { modal } = App.useApp();
+  const { modal, message } = App.useApp();
   const { phone } = useScreen();
   const office = role !== "JOBBER";
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -458,7 +459,13 @@ function JobViewDrawer({
   const more = job
     ? [
         office && canModify && { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: onEdit },
-        office && job.status !== "DRAFT" && { key: "challan", label: "Download challan", icon: <PrinterOutlined />, href: `/challan/${job.id}` },
+        office &&
+          job.status !== "DRAFT" && {
+            key: "challan",
+            label: "Download challan",
+            icon: <DownloadOutlined />,
+            onClick: () => downloadChallan(job.id).catch((e: Error) => message.error(e.message)),
+          },
         canTransfer && TRANSFERABLE.includes(job.status) && { key: "transfer", label: "Transfer to another jobber", icon: <SwapOutlined />, href: `/transfers?job=${job.id}` },
         // Corrections only after approval; a draft leaves Draft only by being approved.
         office && canModify && job.status !== "DRAFT" && { key: "status", label: "Change status", icon: <HistoryOutlined />, onClick: () => setChanging(true) },

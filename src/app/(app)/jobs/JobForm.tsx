@@ -4,10 +4,11 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
+import { Alert, App, Button, Card, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
+import { downloadChallan } from "@/lib/download";
 import { today } from "@/lib/format";
 import { estimatePieces, MAX_LUMPS_PER_LINE, piecesFrom, sumMeters } from "@/lib/validation";
 import { addDesign } from "../catalogs/actions";
@@ -46,6 +47,7 @@ export function JobForm({
   canAddDesign: boolean;
 }) {
   const router = useRouter();
+  const { message } = App.useApp();
   const nextKey = useRef(1);
   const newLine = (): Line => ({ key: nextKey.current++, partId: parts.find((p) => p.isActive)?.id, lumps: [""] });
 
@@ -68,7 +70,7 @@ export function JobForm({
   const [designName, setDesignName] = useState("");
   const [designError, setDesignError] = useState("");
   const [savingDesign, setSavingDesign] = useState(false);
-  // challan = approve, then open the printable challan (its print dialog saves the PDF).
+  // challan = approve, download the challan PDF, then back to the Job Work list.
   const [mode, setMode] = useState<"draft" | "approve" | "challan">("draft");
 
   const catalog = cats.find((c) => c.id === catalogId);
@@ -154,7 +156,16 @@ export function JobForm({
       // Saved as a draft either way; approving is its own step so a failed approval keeps the draft.
       const approved = m === "draft" ? {} : await approveJob(res.id!);
       if (approved.error) return setError(`Saved as a draft, but not approved: ${approved.error}`);
-      router.push(m === "challan" ? `/challan/${res.id}?print=1` : `/jobs?view=${res.id}`);
+      if (m !== "challan") return router.push(`/jobs?view=${res.id}`);
+      try {
+        await downloadChallan(res.id!);
+        message.success("Job approved; challan downloaded");
+        router.push("/jobs");
+      } catch (e) {
+        // Approved either way: open the job, where "Download challan" can try again.
+        message.error(`Job approved, but ${(e as Error).message.toLowerCase()}`);
+        router.push(`/jobs?view=${res.id}`);
+      }
     });
   }
 
