@@ -15,6 +15,16 @@ What is still needed before the Job Challan app is usable, in the order to do it
   ```
 - [ ] Commit the generated `prisma/migrations/` folder. Production applies these with `prisma migrate deploy`.
 
+### Database made before Masters existed (Nov 2026)
+
+Parts and catalogue types moved from fixed values into the **Masters** table. The migration `20261129120000_masters_lists` does this and keeps every challan line and catalogue on the same part or type. Apply it with:
+
+```
+npx prisma migrate deploy
+```
+
+A database made earlier with `db push` (no migration history) first needs `npx prisma migrate resolve --applied 0_init`; `docker/migrate.sh` does this automatically. A brand-new database only needs `npx prisma migrate deploy` and `npm run db:seed`. (The shared db.prisma.io database is already up to date.) See `prisma/migrations/README.md`.
+
 ## 2. The `.env` file
 
 `.env` is git-ignored and never committed. Copy `.env.example` and fill in:

@@ -2,9 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { EyeOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, Checkbox, Form, Input, Modal, Segmented, Select, Tag } from "antd";
+import { Alert, Button, Checkbox, Form, Input, Modal, Select, Tag } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Ledger, PageHeader, useRun } from "@/components/ui";
 import { transferJob } from "./actions";
@@ -22,41 +21,36 @@ type Row = {
   by: string;
 };
 
-const TYPE_TAG = { JOB: { label: "Job", color: "gold" }, FULL: { label: "Full challan", color: "blue" }, PARTIAL: { label: "Selected lumps", color: "purple" } };
-const hrefOf = (w: NonNullable<Row["what"]>) => (w.kind === "job" ? "/jobs" : `/challans/${w.id}`);
+const TYPE_TAG = { JOB: { label: "Job", color: "gold" }, FULL: { label: "Fabric", color: "blue" }, PARTIAL: { label: "Selected lumps", color: "purple" } };
+// Older fabric-only transfers have no page of their own any more.
+const hrefOf = (w: NonNullable<Row["what"]>) => (w.kind === "job" ? `/jobs?view=${w.id}` : undefined);
 
 export function TransfersClient({
   rows,
-  challans,
   jobs,
   jobbers,
   canWrite,
   initialJobId,
 }: {
   rows: Row[];
-  challans: Option[];
   jobs: JobOption[];
   jobbers: Option[];
   canWrite: boolean;
   initialJobId?: string;
 }) {
   const run = useRun();
-  const router = useRouter();
   const startJob = jobs.some((j) => j.value === initialJobId) ? initialJobId : undefined;
   const [open, setOpen] = useState(false);
   // Opened after hydration: a modal rendered open on the server doesn't match the client.
   useEffect(() => {
     if (startJob) setOpen(true);
   }, [startJob]);
-  const [kind, setKind] = useState<"job" | "challan">("job");
-  const [challanId, setChallanId] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
   const jobId = Form.useWatch("jobWorkId", form);
   const job = jobs.find((j) => j.value === jobId);
 
   async function submit() {
-    if (kind === "challan") return router.push(`/challans/${challanId}/transfer`);
     const v = await form.validateFields();
     setSaving(true);
     const ok = await run(transferJob(v), "Job transferred");
@@ -72,9 +66,12 @@ export function TransfersClient({
   const columns: TableColumnsType<Row> = [
     { title: "When", dataIndex: "at" },
     {
-      title: "Job / Challan",
+      title: "Job",
       dataIndex: "what",
-      render: (w: Row["what"]) => (w ? <Link href={hrefOf(w)}><Ledger>{w.no}</Ledger></Link> : "—"),
+      render: (w: Row["what"]) => {
+        const href = w && hrefOf(w);
+        return !w ? "—" : href ? <Link href={href}><Ledger>{w.no}</Ledger></Link> : <Ledger>{w.no}</Ledger>;
+      },
     },
     { title: "Type", dataIndex: "type", render: (t: Row["type"]) => <Tag color={TYPE_TAG[t].color}>{TYPE_TAG[t].label}</Tag> },
     { title: "From", dataIndex: "from" },
@@ -87,7 +84,7 @@ export function TransfersClient({
     <>
       <PageHeader
         title="Job Transfer"
-        subtitle="Move a job, a challan, or some of a challan's lumps to another jobber"
+        subtitle="Move a job, with its fabric, to another jobber"
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Job Transfer" }]}
         actions={
           canWrite && (
@@ -98,20 +95,20 @@ export function TransfersClient({
         }
       />
       <DataTable<Row>
+        fill
         columns={columns}
         data={rows}
         totalLabel="transfers"
         search={(r) => `${r.what?.no ?? ""} ${r.from} ${r.to} ${r.note ?? ""}`}
-        searchPlaceholder="Search job, challan or jobber"
-        actions={(r) => [{ key: "view", label: "View", icon: <EyeOutlined />, hidden: !r.what, href: r.what ? hrefOf(r.what) : undefined }]}
+        searchPlaceholder="Search job or jobber"
+        actions={(r) => [{ key: "view", label: "View", icon: <EyeOutlined />, hidden: !(r.what && hrefOf(r.what)), href: r.what ? hrefOf(r.what) : undefined }]}
       />
 
       <Modal
         title="New Transfer"
         open={open}
-        okText={kind === "job" ? "Transfer Job" : "Continue"}
+        okText="Transfer Job"
         confirmLoading={saving}
-        okButtonProps={{ disabled: kind === "challan" && !challanId }}
         onOk={submit}
         onCancel={() => {
           setOpen(false);
@@ -119,18 +116,7 @@ export function TransfersClient({
         }}
         destroyOnHidden
       >
-        <Segmented
-          block
-          value={kind}
-          onChange={(v) => setKind(v as "job" | "challan")}
-          options={[
-            { value: "job", label: "Job Work" },
-            { value: "challan", label: "Challan / lumps" },
-          ]}
-          style={{ marginBottom: 16 }}
-        />
-        {kind === "job" ? (
-          <Form form={form} layout="vertical" initialValues={{ jobWorkId: startJob, moveChallans: true }}>
+        <Form form={form} layout="vertical" initialValues={{ jobWorkId: startJob, moveChallans: true }}>
             <Form.Item name="jobWorkId" label="Job" rules={[{ required: true, message: "Pick the job" }]}>
               <Select showSearch optionFilterProp="label" placeholder="Pick the job to move" options={jobs} />
             </Form.Item>
@@ -144,25 +130,14 @@ export function TransfersClient({
             </Form.Item>
             <Form.Item name="moveChallans" valuePropName="checked" style={{ marginBottom: 8 }}>
               <Checkbox disabled={!job?.challans}>
-                Move the fabric too ({job?.challans ?? 0} linked challan{job?.challans === 1 ? "" : "s"})
+                Move the fabric too
               </Checkbox>
             </Form.Item>
             <Form.Item name="note" label="Note">
               <Input maxLength={200} placeholder="Why it's moving (optional)" />
             </Form.Item>
-            <Alert type="info" showIcon title="The new jobber starts from Assigned and confirms Material Received when the fabric reaches them." />
+            <Alert type="info" showIcon title="The new jobber starts from Assigned and confirms Fabric received when the fabric reaches them." />
           </Form>
-        ) : (
-          <Select
-            showSearch
-            optionFilterProp="label"
-            placeholder="Pick the challan to transfer"
-            style={{ width: "100%" }}
-            value={challanId}
-            onChange={setChallanId}
-            options={challans}
-          />
-        )}
       </Modal>
     </>
   );

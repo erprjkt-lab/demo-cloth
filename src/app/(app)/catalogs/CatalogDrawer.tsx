@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, Button, Col, Drawer, Form, Input, InputNumber, Row, Segmented, Space, Typography } from "antd";
+import { Alert, App, Button, Col, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
-import { useRun, useDrawerSize } from "@/components/ui";
-import { CATALOG_TYPE_LABEL, CATALOG_TYPES, SIZE_LABEL, SIZES } from "@/lib/validation";
-import { saveCatalog } from "./actions";
+import { MasterPicker, useRun, useDrawerSize } from "@/components/ui";
+import type { MasterOption } from "@/lib/masters";
+import { SIZE_LABEL, SIZES } from "@/lib/validation";
+import { addPart, saveCatalog } from "./actions";
 
 export type CatalogInput = {
   id: string;
@@ -14,17 +15,53 @@ export type CatalogInput = {
   volume: string | null;
   code: string | null;
   fabric: string | null;
-  type: (typeof CATALOG_TYPES)[number];
-  piecesPerDesign: number;
+  typeId: string;
+  typeName: string;
+  piecesPerDesign: number | null;
   designs: { id: string; colourName: string }[];
   sizes: Partial<Record<(typeof SIZES)[number], number>>;
+  /** Meters of fabric one piece takes, keyed by part id. */
+  perPiece: Record<string, number>;
   photo: Photo;
 };
 
 /** Create (catalog = null) or edit a catalogue. open = catalog !== undefined. */
-export function CatalogDrawer({ catalog, onClose }: { catalog: CatalogInput | null | undefined; onClose: () => void }) {
+export function CatalogDrawer({
+  catalog,
+  types,
+  parts,
+  onClose,
+}: {
+  catalog: CatalogInput | null | undefined;
+  /** Catalogue types from Masters. */
+  types: MasterOption[];
+  /** Garment parts from Masters (Top, Pant, …). */
+  parts: MasterOption[];
+  onClose: () => void;
+}) {
   const run = useRun();
+  const { message } = App.useApp();
   const [form] = Form.useForm();
+  // Parts added from the popup show up straight away, before the page data refreshes.
+  const [added, setAdded] = useState<MasterOption[]>([]);
+  const allParts = [...parts, ...added.filter((a) => !parts.some((p) => p.id === a.id))];
+  const rows: { partId?: string; meters?: number }[] = Form.useWatch("perPiece", form) ?? [];
+  const [adding, setAdding] = useState<number | null>(null); // row the new part goes into
+  const [newPart, setNewPart] = useState("");
+  const [addingBusy, setAddingBusy] = useState(false);
+
+  async function saveNewPart() {
+    setAddingBusy(true);
+    const res = await addPart(newPart);
+    setAddingBusy(false);
+    if (res.error) return message.error(res.error);
+    const part = res.part!;
+    setAdded((a) => [...a.filter((x) => x.id !== part.id), part]);
+    if (adding !== null) form.setFieldValue(["perPiece", adding, "partId"], part.id);
+    message.success(`${part.name} added`);
+    setAdding(null);
+    setNewPart("");
+  }
   const [saving, setSaving] = useState(false);
   const designs = Form.useWatch("designs", form) ?? [];
   const perDesign = Form.useWatch("piecesPerDesign", form) ?? 0;
@@ -34,16 +71,27 @@ export function CatalogDrawer({ catalog, onClose }: { catalog: CatalogInput | nu
   useEffect(() => {
     if (catalog === undefined) return;
     form.resetFields();
-    form.setFieldsValue(catalog ?? { type: "SINGLE", designs: [{ colourName: "" }], sizes: {} });
-  }, [catalog, form]);
+    form.setFieldsValue(
+      catalog
+        ? { ...catalog, perPiece: Object.entries(catalog.perPiece).map(([partId, meters]) => ({ partId, meters })) }
+        : { typeId: types.find((t) => t.isActive)?.id, designs: [{ colourName: "" }], sizes: {}, perPiece: [{}] },
+    );
+  }, [catalog, form, types]);
 
   async function submit() {
-    const { photo, ...v } = await form.validateFields();
+    await form.validateFields();
+    // validateFields only returns fields that have an input; the designs' ids don't, and without
+    // them the server sees every existing colour as removed (and Red, used on jobs, as an error).
+    const { photo, ...v } = form.getFieldsValue(true);
     setSaving(true);
     const ok = await run(
       saveCatalog(catalog?.id ?? null, {
         ...v,
         sizes: Object.fromEntries(SIZES.map((s) => [s, v.sizes?.[s] ?? 0])),
+        // Half-filled rows are skipped.
+        perPiece: ((v.perPiece ?? []) as { partId?: string; meters?: number }[])
+          .filter((r) => r.partId && r.meters)
+          .map((r) => ({ partId: r.partId, meters: String(r.meters) })),
         photoUrl: photo?.url ?? null,
         photoPublicId: photo?.publicId ?? null,
       }),
@@ -91,12 +139,12 @@ export function CatalogDrawer({ catalog, onClose }: { catalog: CatalogInput | nu
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="type" label="Type">
-              <Segmented block options={CATALOG_TYPES.map((t) => ({ value: t, label: CATALOG_TYPE_LABEL[t] }))} />
+            <Form.Item name="typeId" label="Type" rules={[{ required: true, message: "Pick a type (types are set up under Masters)" }]}>
+              <MasterPicker options={types} />
             </Form.Item>
           </Col>
           <Col xs={24} md={12}>
-            <Form.Item name="piecesPerDesign" label="Pieces per design" rules={[{ required: true, message: "Enter pieces per design" }]}>
+            <Form.Item name="piecesPerDesign" label="Pieces per design">
               <InputNumber min={1} style={{ width: "100%" }} />
             </Form.Item>
           </Col>
@@ -104,7 +152,7 @@ export function CatalogDrawer({ catalog, onClose }: { catalog: CatalogInput | nu
             <Form.Item label="Total pieces">
               <Input
                 disabled
-                value={`${designs.length} designs × ${Number(perDesign).toLocaleString("en-IN")} = ${(designs.length * perDesign).toLocaleString("en-IN")} pcs`}
+                value={perDesign ? `${designs.length} designs × ${Number(perDesign).toLocaleString("en-IN")} = ${(designs.length * perDesign).toLocaleString("en-IN")} pcs` : "—"}
               />
             </Form.Item>
           </Col>
@@ -143,17 +191,84 @@ export function CatalogDrawer({ catalog, onClose }: { catalog: CatalogInput | nu
             </Col>
           ))}
         </Row>
-        <Alert
-          type={ratioSum === perDesign && perDesign > 0 ? "success" : "warning"}
-          showIcon
-          title={`Sizes add up to ${ratioSum} of ${perDesign || 0} pieces per design`}
-          style={{ marginBottom: 16 }}
-        />
+        {perDesign > 0 && (
+          <Alert
+            type={ratioSum === perDesign ? "success" : "warning"}
+            showIcon
+            title={`Sizes add up to ${ratioSum} of ${perDesign} pieces per design`}
+            style={{ marginBottom: 16 }}
+          />
+        )}
+
+        <Typography.Text strong>Fabric per piece</Typography.Text>
+        <Typography.Paragraph type="secondary" style={{ margin: "2px 0 8px" }}>
+          Meters one piece takes, used to estimate pieces when fabric is given on a job.
+        </Typography.Paragraph>
+        <Form.List name="perPiece">
+          {(fields, { add, remove }) => (
+            <div style={{ marginBottom: 16 }}>
+              {fields.map((f) => {
+                const mine = rows[f.name]?.partId;
+                // Each part once: hide parts picked on other rows, and hidden parts unless already chosen.
+                const options = allParts
+                  .filter((p) => p.id === mine || (p.isActive && !rows.some((r) => r?.partId === p.id)))
+                  .map((p) => ({ value: p.id, label: p.name }));
+                return (
+                  <div key={f.key} style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+                    <Form.Item name={[f.name, "partId"]} style={{ flex: 3, marginBottom: 8 }} rules={[{ required: !!rows[f.name]?.meters, message: "Pick a part" }]}>
+                      <Select
+                        showSearch
+                        optionFilterProp="label"
+                        placeholder="Part (T-shirt, Kurta…)"
+                        options={options}
+                        popupRender={(menu) => (
+                          <>
+                            {menu}
+                            <Divider style={{ margin: "4px 0" }} />
+                            <Button type="text" block icon={<PlusOutlined />} style={{ textAlign: "left" }} onClick={() => setAdding(f.name)}>
+                              Add new part
+                            </Button>
+                          </>
+                        )}
+                      />
+                    </Form.Item>
+                    <Form.Item name={[f.name, "meters"]} style={{ flex: 2, marginBottom: 8 }}>
+                      <InputNumber min={0.01} max={999} step={0.25} precision={2} suffix="m" style={{ width: "100%" }} inputMode="decimal" placeholder="e.g. 2" />
+                    </Form.Item>
+                    <Button aria-label="Remove" icon={<DeleteOutlined />} onClick={() => remove(f.name)} />
+                  </div>
+                );
+              })}
+              <Button type="dashed" icon={<PlusOutlined />} onClick={() => add({})}>
+                Add part
+              </Button>
+            </div>
+          )}
+        </Form.List>
 
         <Form.Item name="photo" label="Catalogue photo">
           <PhotoInput />
         </Form.Item>
       </Form>
+
+      <Modal
+        title="Add new part"
+        open={adding !== null}
+        okText="Add"
+        confirmLoading={addingBusy}
+        okButtonProps={{ disabled: !newPart.trim() }}
+        onOk={saveNewPart}
+        onCancel={() => {
+          setAdding(null);
+          setNewPart("");
+        }}
+        destroyOnHidden
+      >
+        <Input autoFocus placeholder="e.g. Kurti" maxLength={40} value={newPart} onChange={(e) => setNewPart(e.target.value)} onPressEnter={() => newPart.trim() && saveNewPart()} />
+        <Typography.Paragraph type="secondary" style={{ margin: "8px 0 0" }}>
+          It is added to the Parts list under Masters, so it can be picked on jobs too.
+        </Typography.Paragraph>
+      </Modal>
     </Drawer>
   );
 }

@@ -1,23 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { CheckOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button, Col, DatePicker, Drawer, Form, Input, Row, Segmented, Select, Space, Tag, Typography } from "antd";
-import type { TableColumnsType } from "antd";
-import { DataTable, Ledger, PageHeader, useRun, useDrawerSize } from "@/components/ui";
+import type { SelectProps, TableColumnsType } from "antd";
+import { DataTable, PageHeader, useRun, useDrawerSize } from "@/components/ui";
 import { fmtDateTime } from "@/lib/format";
 import { createTask, markDone } from "./actions";
-import { PushToggle } from "./PushToggle";
 
-type Option = { value: string; label: string };
 type Row = {
   id: string;
   title: string;
   description: string | null;
   assignedTo: string;
   createdBy: string;
-  challan: { id: string; no: string } | null;
   dueAt: Date | null;
   remindAt: Date | null;
   status: "OPEN" | "DONE";
@@ -30,14 +26,13 @@ export function TasksClient({
   canWrite,
   canModify,
   users,
-  challans,
 }: {
   rows: Row[];
   office: boolean;
   canWrite: boolean;
   canModify: boolean;
-  users: Option[];
-  challans: Option[];
+  /** Grouped: Office, Jobbers. */
+  users: NonNullable<SelectProps["options"]>;
 }) {
   const run = useRun();
   const [view, setView] = useState<"open" | "reminders" | "done">("open");
@@ -73,18 +68,12 @@ export function TasksClient({
           <Typography.Text delete={r.status === "DONE"} strong>
             {t}
           </Typography.Text>
-          {r.description && <div style={{ fontSize: 12, color: "#64748B", whiteSpace: "pre-line" }}>{r.description}</div>}
+          {r.description && <div style={{ fontSize: 13, color: "#475569", whiteSpace: "pre-line" }}>{r.description}</div>}
         </div>
       ),
     },
     ...(office ? [{ title: "Assigned to", dataIndex: "assignedTo" } as const] : []),
     { title: "By", dataIndex: "createdBy", responsive: ["lg"] },
-    {
-      title: "Challan",
-      dataIndex: "challan",
-      responsive: ["md"],
-      render: (c: Row["challan"]) => (c ? <Link href={`/challans/${c.id}`}><Ledger>{c.no}</Ledger></Link> : "—"),
-    },
     {
       title: "Due",
       dataIndex: "dueAt",
@@ -118,12 +107,12 @@ export function TasksClient({
           )
         }
       />
-      <PushToggle />
       <DataTable<Row>
+        fill
         columns={columns}
         data={data}
         totalLabel="tasks"
-        search={(r) => `${r.title} ${r.description ?? ""} ${r.assignedTo} ${r.challan?.no ?? ""}`}
+        search={(r) => `${r.title} ${r.description ?? ""} ${r.assignedTo}`}
         searchPlaceholder="Search tasks"
         toolbar={
           <Segmented
@@ -171,9 +160,6 @@ export function TasksClient({
           </Form.Item>
           <Form.Item name="assignedToUserId" label="Assign to" rules={[{ required: true, message: "Pick a person" }]}>
             <Select showSearch optionFilterProp="label" placeholder="Select person" options={users} />
-          </Form.Item>
-          <Form.Item name="challanId" label="Challan">
-            <Select allowClear showSearch optionFilterProp="label" placeholder="Optional" options={challans} />
           </Form.Item>
           <Row gutter={12}>
             <Col xs={24} sm={12}>

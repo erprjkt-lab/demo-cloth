@@ -5,11 +5,13 @@ export const SIZES = ["S", "M", "L", "XL", "XXL", "XXXL", "XXXXL", "XXXXXL"] as 
 export const SIZE_LABEL: Record<(typeof SIZES)[number], string> = {
   S: "S", M: "M", L: "L", XL: "XL", XXL: "XXL", XXXL: "3XL", XXXXL: "4XL", XXXXXL: "5XL",
 };
-export const CATALOG_TYPES = ["SINGLE", "TWO_PC", "THREE_PC"] as const;
-export const CATALOG_TYPE_LABEL = { SINGLE: "Single", TWO_PC: "2 pcs", THREE_PC: "3 pcs" } as const;
-export const PARTS = ["TOP", "PANT", "DUPATTA"] as const;
-export const PART_LABEL = { TOP: "Top", PANT: "Pant", DUPATTA: "Dupatta" } as const;
 export const ROLES = ["ADMIN", "STAFF", "JOBBER"] as const;
+
+/** One entry on the Masters page (a part or a catalogue type). */
+export const masterSchema = z.object({
+  name: z.string().trim().min(1, "Enter a name").max(40, "Name is too long (max 40)"),
+  sort: z.coerce.number().int().min(0).max(999).default(0),
+});
 
 // ponytail: guessed limits (paper lumps run 20-130 m); confirm with the owner.
 export const LUMP_MIN = 1;
@@ -25,6 +27,8 @@ const optMatch = (re: RegExp, msg: string) =>
 const optId = z.string().nullish().transform((v) => v || null);
 const mobile = /^\d{10}$/;
 
+export const passwordSchema = z.string().min(8, "Password must be at least 8 characters").max(72);
+
 export const jobberSchema = z.object({
   name: req("Name"),
   gstNo: optMatch(/^[0-9]{2}[A-Z0-9]{13}$/, "GST no must be 15 characters, e.g. 24ABCDE1234F1Z5"),
@@ -32,6 +36,19 @@ export const jobberSchema = z.object({
   mobile1: z.string({ required_error: "Mobile 1 is required" }).trim().regex(mobile, "Mobile 1 must be 10 digits"),
   mobile2: optMatch(mobile, "Mobile 2 must be 10 digits"),
   address: opt(500),
+  /** The jobber's login. A new password is optional when editing (blank keeps the current one). */
+  username: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v === null || /^[a-z0-9._-]{3,30}$/.test(v), "User ID: 3-30 letters, digits, . _ -"),
+  password: z
+    .string()
+    .nullish()
+    .transform((v) => v || null)
+    .refine((v) => v === null || passwordSchema.safeParse(v).success, "Password must be 8-72 characters"),
 });
 
 const count = (label: string, max: number) =>
@@ -43,17 +60,35 @@ export const catalogSchema = z
     volume: opt(50),
     code: opt(50),
     fabric: opt(200),
-    type: z.enum(CATALOG_TYPES),
-    piecesPerDesign: count("Pieces per design", 1_000_000).refine((n) => n > 0, "Pieces per design is required"),
+    typeId: z.string().min(1, "Pick a catalogue type"),
+    // Optional: blank means not known yet.
+    piecesPerDesign: z.preprocess(
+      (v) => (v === "" || v == null ? null : v),
+      count("Pieces per design", 1_000_000).refine((n) => n > 0, "Pieces per design must be more than 0").nullable(),
+    ),
     designs: z
       .array(z.object({ id: z.string().optional(), colourName: req("Design colour", 50) }))
       .min(1, "Add at least one design")
       .max(200),
     sizes: z.record(z.enum(SIZES), count("Size qty", 1_000_000)),
+    /** Meters of fabric one piece of each part takes; parts left blank are skipped. */
+    perPiece: z
+      .array(
+        z.object({
+          partId: z.string().min(1),
+          meters: z
+            .string()
+            .trim()
+            .regex(/^\d{1,3}(\.\d{1,2})?$/, "Fabric per piece must be meters with up to 2 decimals")
+            .refine((m) => toCents(m) > 0, "Fabric per piece must be more than 0"),
+        }),
+      )
+      .max(50)
+      .default([]),
     photoUrl: z.string().url().nullish().transform((v) => v ?? null),
     photoPublicId: optId,
   })
-  .refine((c) => sizeTotal(c.sizes) === c.piecesPerDesign, {
+  .refine((c) => c.piecesPerDesign === null || sizeTotal(c.sizes) === c.piecesPerDesign, {
     message: "Size ratio must add up to pieces per design",
     path: ["sizes"],
   });
@@ -73,7 +108,6 @@ export const challanSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date is required"),
   jobberId: z.string().min(1, "Pick a jobber"),
   catalogId: z.string().min(1, "Pick a catalogue"),
-  jobWorkId: optId,
   fabricDetail: opt(200),
   remarks: opt(500),
   designPhotoUrl: z.string().url().nullish().transform((v) => v ?? null),
@@ -82,7 +116,7 @@ export const challanSchema = z.object({
     .array(
       z.object({
         designId: z.string().min(1, "Pick a design colour on every line"),
-        partType: z.enum(PARTS),
+        partId: z.string().min(1, "Pick a part on every line"),
         lumps: z.array(meterSchema).min(1, "Every line needs at least one lump").max(MAX_LUMPS_PER_LINE),
       }),
     )
@@ -100,7 +134,6 @@ export const taskSchema = z.object({
   title: req("Title", 200),
   description: opt(1000),
   assignedToUserId: z.string().min(1, "Pick who should do it"),
-  challanId: optId,
   dueAt: z.string().datetime().nullish().transform((v) => (v ? new Date(v) : null)),
   remindAt: z.string().datetime().nullish().transform((v) => (v ? new Date(v) : null)),
 });
@@ -123,6 +156,9 @@ export const jobWorkSchema = z.object({
     .transform((v) => v || null),
   notes: opt(1000),
 });
+
+/** A new job carries its fabric: the job fields plus the challan's date, catalogue, lines and lumps. */
+export const newJobSchema = jobWorkSchema.merge(challanSchema.omit({ remarks: true }));
 
 /**
  * Office QC on receipt: pieces received, how many of those are rejected, and any other issues.
@@ -153,22 +189,6 @@ export const qcSchema = z
     path: ["rejectedPieces"],
   });
 
-export const userSchema = z
-  .object({
-    username: z.string().trim().toLowerCase().regex(/^[a-z0-9._-]{3,30}$/, "User ID: 3-30 letters, digits, . _ -"),
-    name: req("Name"),
-    role: z.enum(ROLES),
-    jobberId: optId,
-    password: z.string({ required_error: "Password is required" }).min(8, "Password must be at least 8 characters").max(72),
-  })
-  .refine((u) => u.role !== "JOBBER" || u.jobberId, { message: "Pick the jobber for this login", path: ["jobberId"] });
-
-export const userUpdateSchema = z
-  .object({ name: req("Name"), role: z.enum(ROLES), jobberId: optId })
-  .refine((u) => u.role !== "JOBBER" || u.jobberId, { message: "Pick the jobber for this login", path: ["jobberId"] });
-
-export const passwordSchema = z.string().min(8, "Password must be at least 8 characters").max(72);
-
 /** First error message, for showing under a form. */
 export function firstError(e: z.ZodError) {
   return e.issues[0]?.message ?? "Invalid input";
@@ -183,4 +203,29 @@ export function toCents(m: string) {
 export function sumMeters(meters: string[]) {
   const cents = meters.reduce((a, m) => (/^\d+(\.\d*)?$/.test(m.trim()) ? a + toCents(m) : a), 0);
   return (cents / 100).toFixed(2);
+}
+
+/** Whole pieces the meters make at `perPiece` m each; null when there's no per-piece figure. */
+export function piecesFrom(meters: string[], perPiece?: string | null) {
+  const per = perPiece ? toCents(perPiece) : 0;
+  return per > 0 ? Math.floor(toCents(sumMeters(meters)) / per) : null;
+}
+
+/**
+ * Pieces a job's fabric should make. Per design, each part gives meters ÷ fabric per piece; a set
+ * needs every part, so the design makes as many as its scarcest part. Designs add up. Parts with
+ * no per-piece figure are left out; null when none has one.
+ */
+export function estimatePieces(lines: { designId?: string; partId?: string; lumps: string[] }[], perPiece: Record<string, string>) {
+  const byDesign = new Map<string, Map<string, string[]>>();
+  for (const l of lines) {
+    if (!l.designId || !l.partId || !perPiece[l.partId]) continue;
+    const parts = byDesign.get(l.designId) ?? new Map<string, string[]>();
+    parts.set(l.partId, [...(parts.get(l.partId) ?? []), ...l.lumps]);
+    byDesign.set(l.designId, parts);
+  }
+  if (!byDesign.size) return null;
+  let total = 0;
+  for (const parts of byDesign.values()) total += Math.min(...[...parts].map(([p, m]) => piecesFrom(m, perPiece[p])!));
+  return total;
 }

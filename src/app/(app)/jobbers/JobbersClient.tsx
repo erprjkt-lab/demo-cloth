@@ -8,7 +8,7 @@ import type { TableColumnsType } from "antd";
 import { DataTable, PageHeader } from "@/components/ui";
 import { JobberDrawer, type Jobber } from "./JobberDrawer";
 
-type Row = Jobber & { challans: number; openJobs: number };
+type Row = Jobber & { openJobs: number };
 
 export function JobbersClient({ rows, canWrite, canModify }: { rows: Row[]; canWrite: boolean; canModify: boolean }) {
   const [editing, setEditing] = useState<Jobber | null | undefined>(undefined);
@@ -19,7 +19,6 @@ export function JobbersClient({ rows, canWrite, canModify }: { rows: Row[]; canW
     { title: "Mobile", dataIndex: "mobile1", render: (m) => <a href={`tel:${m}`}>{m}</a> },
     { title: "GST no", dataIndex: "gstNo", responsive: ["lg"], render: (v) => v ?? "—" },
     { title: "Open jobs", dataIndex: "openJobs", align: "right" },
-    { title: "Challans", dataIndex: "challans", align: "right", responsive: ["md"] },
   ];
 
   return (
@@ -37,6 +36,7 @@ export function JobbersClient({ rows, canWrite, canModify }: { rows: Row[]; canW
         }
       />
       <DataTable<Row>
+        fill
         columns={columns}
         data={rows}
         totalLabel="jobbers"

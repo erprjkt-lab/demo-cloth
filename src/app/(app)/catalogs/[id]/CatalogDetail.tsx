@@ -7,23 +7,30 @@ import { DataTable, Ledger, PageHeader } from "@/components/ui";
 import { ChallanTable } from "@/components/ChallanTable";
 import { thumb } from "@/lib/format";
 import type { ChallanRow } from "@/lib/rows";
-import { CATALOG_TYPE_LABEL, PART_LABEL, PARTS, SIZE_LABEL, SIZES } from "@/lib/validation";
+import type { MasterOption } from "@/lib/masters";
+import { SIZE_LABEL, SIZES } from "@/lib/validation";
 import { CatalogDrawer, type CatalogInput } from "../CatalogDrawer";
 
-type Part = (typeof PARTS)[number];
-type Holding = { key: string; design: string; jobber: string; total: string } & Partial<Record<Part, string | null>>;
+/** Meters per part, keyed by part id. */
+type Holding = { key: string; design: string; jobber: string; total: string } & Record<string, string | null>;
 
 export function CatalogDetail({
   catalog: c,
   canModify,
+  types,
+  allParts,
   parts,
   holdings,
   jobbers,
   challans,
 }: {
-  catalog: CatalogInput & { designCount: number; totalPieces: number };
+  catalog: CatalogInput & { designCount: number; totalPieces: number | null };
   canModify: boolean;
-  parts: Part[];
+  types: MasterOption[];
+  /** Every part, for the edit drawer and the per-piece figures. */
+  allParts: MasterOption[];
+  /** Parts with fabric out (the holdings columns). */
+  parts: { id: string; name: string }[];
   holdings: Holding[];
   jobbers: { jobber: string; meters: string }[];
   challans: ChallanRow[];
@@ -52,16 +59,28 @@ export function CatalogDetail({
               size="small"
               column={{ xs: 1, sm: 2 }}
               items={[
-                { label: "Type", children: CATALOG_TYPE_LABEL[c.type] },
+                { label: "Type", children: c.typeName },
                 { label: "Code", children: c.code ?? "—" },
                 { label: "Fabric", children: c.fabric ?? "—" },
                 {
                   label: "Pieces",
-                  children: (
-                    <Ledger>
-                      {c.designCount} × {c.piecesPerDesign.toLocaleString("en-IN")} = {c.totalPieces.toLocaleString("en-IN")}
-                    </Ledger>
-                  ),
+                  children:
+                    c.piecesPerDesign === null || c.totalPieces === null ? (
+                      "—"
+                    ) : (
+                      <Ledger>
+                        {c.designCount} × {c.piecesPerDesign.toLocaleString("en-IN")} = {c.totalPieces.toLocaleString("en-IN")}
+                      </Ledger>
+                    ),
+                },
+                {
+                  label: "Fabric per piece",
+                  children: Object.keys(c.perPiece).length
+                    ? allParts
+                        .filter((p) => c.perPiece[p.id])
+                        .map((p) => `${p.name} ${c.perPiece[p.id]} m`)
+                        .join(" · ")
+                    : "—",
                 },
                 {
                   label: "Designs",
@@ -112,12 +131,20 @@ export function CatalogDetail({
                   searchPlaceholder="Search design or jobber"
                   locale={{ emptyText: "No fabric given out for this catalogue yet" }}
                   columns={[
-                    { title: "Design · Jobber", dataIndex: "design", render: (d, h) => `${d} · ${h.jobber}` },
+                    { title: "Design", dataIndex: "design" },
+                    // Meters with who holds them: "388.00 (Apex apperql)".
                     ...parts.map((p) => ({
-                      title: `${PART_LABEL[p]} (m)`,
-                      dataIndex: p,
+                      title: `${p.name} (m)`,
+                      dataIndex: p.id,
                       align: "right" as const,
-                      render: (m: string | null) => (m ? <Ledger>{m}</Ledger> : "—"),
+                      render: (m: string | null, h: Holding) =>
+                        m ? (
+                          <span style={{ whiteSpace: "nowrap" }}>
+                            <Ledger>{m}</Ledger> <span style={{ color: "#475569" }}>({h.jobber})</span>
+                          </span>
+                        ) : (
+                          "—"
+                        ),
                     })),
                     { title: "Total (m)", dataIndex: "total", align: "right", render: (m) => <b><Ledger>{m}</Ledger></b> },
                   ]}
@@ -140,11 +167,11 @@ export function CatalogDetail({
                 />
               ),
             },
-            { key: "challans", label: `Challans (${challans.length})`, children: <ChallanTable rows={challans} hide={["catalog"]} /> },
+            { key: "challans", label: `Fabric sent (${challans.length})`, children: <ChallanTable rows={challans} hide={["catalog"]} /> },
           ]}
         />
 
-      <CatalogDrawer catalog={editing} onClose={() => setEditing(undefined)} />
+      <CatalogDrawer catalog={editing} types={types} parts={allParts} onClose={() => setEditing(undefined)} />
     </>
   );
 }

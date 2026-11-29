@@ -12,6 +12,7 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
   const jobber = await db.jobber.findFirst({
     where: { id, deletedAt: null },
     include: {
+      users: { orderBy: { createdAt: "asc" }, take: 1, select: { username: true } },
       challans: { where: { deletedAt: null }, orderBy: { no: "desc" }, include: challanRowInclude },
       jobs: {
         where: { deletedAt: null },
@@ -35,10 +36,10 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
     history.set(c.catalogId, h);
   }
 
-  const { id: jobberId, name, ownerName, gstNo, mobile1, mobile2, address, jobs } = jobber;
+  const { id: jobberId, name, ownerName, gstNo, mobile1, mobile2, address, jobs, users } = jobber;
   return (
     <JobberDetail
-      jobber={{ id: jobberId, name, ownerName, gstNo, mobile1, mobile2, address }}
+      jobber={{ id: jobberId, name, ownerName, gstNo, mobile1, mobile2, address, username: users[0]?.username ?? null }}
       canModify={can(me.perms, "jobbers", "modify")}
       challans={challans}
       catalogs={[...history.values()].map((h) => ({ ...h, meters: sumMeters(h.meters) }))}

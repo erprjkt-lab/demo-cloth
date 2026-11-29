@@ -72,7 +72,7 @@ export function PermissionsClient({ users, canGrant }: { users: User[]; canGrant
     <div style={{ maxWidth: 1080, margin: "0 auto" }}>
       <PageHeader
         title="Permissions"
-        subtitle="Grant per-menu access for one user. Admins always have full access. Jobbers only ever see their own jobs, challans and tasks."
+        subtitle="Grant per-menu access for one user. Admins always have full access. Jobbers only ever see their own jobs and tasks."
         breadcrumbs={[{ label: "Administration" }, { label: "Permissions" }]}
         actions={
           canGrant &&

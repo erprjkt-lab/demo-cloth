@@ -9,7 +9,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
   const me = await requirePerm("transfers");
   const { job } = await searchParams;
   const canWrite = me.role !== "JOBBER" && can(me.perms, "transfers", "write");
-  const [transfers, challans, jobs, jobbers] = await Promise.all([
+  const [transfers, jobs, jobbers] = await Promise.all([
     db.transfer.findMany({
       orderBy: { createdAt: "desc" },
       take: 500,
@@ -21,9 +21,6 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
         createdBy: { select: { name: true } },
       },
     }),
-    canWrite
-      ? db.challan.findMany({ where: { deletedAt: null }, orderBy: { no: "desc" }, take: 500, select: { id: true, no: true, jobber: { select: { name: true } } } })
-      : [],
     canWrite
       ? db.jobWork.findMany({
           where: { deletedAt: null, status: { in: TRANSFERABLE } },
@@ -38,7 +35,6 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
     <TransfersClient
       canWrite={canWrite}
       initialJobId={job}
-      challans={challans.map((c) => ({ value: c.id, label: `${challanNo(c.no)} · ${c.jobber.name}` }))}
       jobs={jobs.map((j) => ({
         value: j.id,
         label: `${jobNo(j.no)} · ${j.title} · ${j.jobber.name} (${JOB_STATUS[j.status].label})`,
