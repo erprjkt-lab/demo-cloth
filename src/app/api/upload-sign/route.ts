@@ -5,8 +5,8 @@ import { can } from "@/lib/permissions";
 // Signs a direct browser→Cloudinary upload so the API secret never leaves the server.
 export async function POST() {
   const me = await getUser();
-  // Anyone who can add catalogues or challans may upload photos.
-  if (!me || !(can(me.perms, "catalogs", "write") || can(me.perms, "catalogs", "modify") || can(me.perms, "challans", "write"))) {
+  // Anyone who can add catalogues or jobs may upload photos.
+  if (!me || !(can(me.perms, "catalogs", "write") || can(me.perms, "catalogs", "modify") || can(me.perms, "jobs", "write"))) {
     return new Response("Forbidden", { status: 403 });
   }
   const { CLOUDINARY_CLOUD_NAME: cloudName, CLOUDINARY_API_KEY: apiKey, CLOUDINARY_API_SECRET: secret } = process.env;

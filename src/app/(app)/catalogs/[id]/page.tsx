@@ -16,6 +16,7 @@ export default async function CatalogPage({ params }: { params: Promise<{ id: st
       include: {
         type: { select: { name: true } },
         sizes: true,
+        perPiece: true,
         designs: { orderBy: { colourName: "asc" }, select: { id: true, colourName: true } },
         challans: { where: { deletedAt: null }, orderBy: { no: "desc" }, include: challanRowInclude },
       },
@@ -58,9 +59,11 @@ export default async function CatalogPage({ params }: { params: Promise<{ id: st
         totalPieces: c.totalPieces,
         designs: c.designs,
         sizes: Object.fromEntries(c.sizes.map((s) => [s.size, s.qty])),
+        perPiece: Object.fromEntries(c.perPiece.map((p) => [p.partId, p.meters.toNumber()])),
         photo: c.photoUrl ? { url: c.photoUrl, publicId: c.photoPublicId ?? "" } : null,
       }}
       types={types}
+      allParts={allParts}
       parts={parts.map((p) => ({ id: p.id, name: p.name }))}
       holdings={[...holdings.values()]
         .sort((a, b) => a.design.localeCompare(b.design) || a.jobber.localeCompare(b.jobber))

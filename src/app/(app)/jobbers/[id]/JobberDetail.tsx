@@ -105,7 +105,7 @@ export function JobberDetail({
             },
             {
               key: "challans",
-              label: `Challans (${challans.length})`,
+              label: `Fabric sent (${challans.length})`,
               children: <ChallanTable rows={challans} hide={["jobber"]} />,
             },
             {
@@ -118,7 +118,7 @@ export function JobberDetail({
                   totalLabel="catalogues"
                   columns={[
                     { title: "Catalogue", dataIndex: "catalog", render: (c, r) => <Link href={`/catalogs/${r.id}`}>{c}</Link> },
-                    { title: "Challans", dataIndex: "challans", align: "right" },
+                    { title: "Jobs", dataIndex: "challans", align: "right" },
                     { title: "Meters", dataIndex: "meters", align: "right", render: (m) => <Ledger>{m}</Ledger> },
                   ]}
                 />

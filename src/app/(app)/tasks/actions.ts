@@ -18,9 +18,6 @@ export async function createTask(input: unknown): Promise<Result> {
 
   const assignee = await db.user.findFirst({ where: { id: t.assignedToUserId, isActive: true } });
   if (!assignee) return { error: "That user is not active" };
-  if (t.challanId && !(await db.challan.findFirst({ where: { id: t.challanId, deletedAt: null } }))) {
-    return { error: "Challan not found" };
-  }
 
   await db.task.create({ data: { ...t, createdById: me.id } });
   if (assignee.id !== me.id) await pushToUser(assignee.id, { title: `New task from ${me.name}`, body: t.title, url: "/tasks" });

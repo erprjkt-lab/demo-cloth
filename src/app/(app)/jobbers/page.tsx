@@ -16,9 +16,9 @@ export default async function JobbersPage() {
       mobile1: true,
       mobile2: true,
       address: true,
+      users: { orderBy: { createdAt: "asc" }, take: 1, select: { username: true } },
       _count: {
         select: {
-          challans: { where: { deletedAt: null } },
           jobs: { where: { deletedAt: null, status: { not: "COMPLETED" } } },
         },
       },
@@ -29,9 +29,9 @@ export default async function JobbersPage() {
     <JobbersClient
       canWrite={can(me.perms, "jobbers", "write")}
       canModify={can(me.perms, "jobbers", "modify")}
-      rows={jobbers.map(({ _count, ...j }) => ({
+      rows={jobbers.map(({ _count, users, ...j }) => ({
         ...j,
-        challans: _count.challans,
+        username: users[0]?.username ?? null,
         openJobs: _count.jobs,
       }))}
     />

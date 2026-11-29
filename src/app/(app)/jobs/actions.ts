@@ -3,17 +3,70 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { jobScope, requirePerm } from "@/lib/auth";
-import { challanNo } from "@/lib/format";
-import { canSetStatus, JOB_STATUS, JOB_STEPS, jobNo, QC_ISSUE_LABEL, QC_RESULT, type JobStatus } from "@/lib/jobs";
+import { canSetStatus, JOB_STATUS, JOB_STEPS, jobNo, piecesDue, QC_ISSUE_LABEL, QC_RESULT, type JobStatus } from "@/lib/jobs";
 import { pushToJobber, pushToUser } from "@/lib/push";
-import { firstError, jobWorkSchema, qcSchema, sumMeters } from "@/lib/validation";
+import { activeMasters } from "@/lib/masters";
+import { firstError, jobWorkSchema, newJobSchema, qcSchema, sumMeters } from "@/lib/validation";
 
 type Result = { error?: string };
 const toDate = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
 
-/** New jobs are always drafts: the jobber sees nothing until someone with Approve access approves it. */
-export async function saveJob(id: string | null, input: unknown): Promise<Result & { id?: string }> {
-  const me = await requirePerm("jobs", id ? "modify" : "write");
+/**
+ * A new job with the fabric it takes (what used to be a separate challan): one nested create, one
+ * transaction. Always a draft: the jobber sees nothing until someone with Approve access approves it.
+ */
+export async function createJob(input: unknown): Promise<Result & { id?: string }> {
+  const me = await requirePerm("jobs", "write");
+  if (me.role === "JOBBER") return { error: "Not allowed" };
+  const parsed = newJobSchema.safeParse(input);
+  if (!parsed.success) return { error: firstError(parsed.error) };
+  const { title, pieces, dueDate, notes, date, lines, ...fabric } = parsed.data;
+
+  const [jobber, catalog] = await Promise.all([
+    db.jobber.findFirst({ where: { id: fabric.jobberId, deletedAt: null } }),
+    db.catalog.findFirst({ where: { id: fabric.catalogId, deletedAt: null }, include: { designs: { select: { id: true } } } }),
+  ]);
+  if (!jobber) return { error: "Jobber not found" };
+  if (!catalog) return { error: "Catalogue not found" };
+  const designIds = new Set(catalog.designs.map((d) => d.id));
+  if (!lines.every((l) => designIds.has(l.designId))) return { error: "A design does not belong to this catalogue" };
+  if (!(await activeMasters("PART", lines.map((l) => l.partId)))) return { error: "Pick a part from the list on every line" };
+
+  // No totals are stored; they are always summed from lumps.
+  const job = await db.jobWork.create({
+    data: {
+      title,
+      pieces,
+      notes,
+      dueDate: toDate(dueDate),
+      jobberId: fabric.jobberId,
+      catalogId: fabric.catalogId,
+      createdById: me.id,
+      status: "DRAFT",
+      logs: { create: { status: "DRAFT", userId: me.id, note: "Draft created" } },
+      challans: {
+        create: {
+          ...fabric,
+          date: toDate(date)!,
+          createdById: me.id,
+          lines: {
+            create: lines.map((l) => ({
+              designId: l.designId,
+              partId: l.partId,
+              lumps: { create: l.lumps.map((meters, i) => ({ seq: i + 1, meters })) },
+            })),
+          },
+        },
+      },
+    },
+  });
+  revalidatePath("/jobs");
+  return { id: job.id };
+}
+
+/** Edits the job's own fields. The fabric lines are fixed once saved. */
+export async function saveJob(id: string, input: unknown): Promise<Result & { id?: string }> {
+  const me = await requirePerm("jobs", "modify");
   if (me.role === "JOBBER") return { error: "Jobbers can only update the status of their jobs" };
   const parsed = jobWorkSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
@@ -24,29 +77,25 @@ export async function saveJob(id: string | null, input: unknown): Promise<Result
     return { error: "Catalogue not found" };
   }
 
-  if (id) {
-    const job = await db.jobWork.findFirst({ where: { id, deletedAt: null } });
-    if (!job) return { error: "Job not found" };
-    // Once assigned, the fabric is with that jobber: moving it is a transfer, with its own history.
-    if (job.status !== "DRAFT" && job.jobberId !== data.jobberId) {
-      return { error: "This job is already assigned. Use Job Transfer to move it to another jobber." };
-    }
-    await db.jobWork.update({ where: { id }, data: { ...data, dueDate: toDate(dueDate) } });
-    revalidatePath("/jobs");
-    return { id };
+  const job = await db.jobWork.findFirst({ where: { id, deletedAt: null }, include: { _count: { select: { challans: { where: { deletedAt: null } } } } } });
+  if (!job) return { error: "Job not found" };
+  // Once assigned, the fabric is with that jobber: moving it is a transfer, with its own history.
+  if (job.status !== "DRAFT" && job.jobberId !== data.jobberId) {
+    return { error: "This job is already assigned. Use Job Transfer to move it to another jobber." };
   }
+  if (job._count.challans && data.catalogId !== job.catalogId) return { error: "The fabric lines are from this catalogue, so it can't be changed" };
 
-  const job = await db.jobWork.create({
+  await db.jobWork.update({
+    where: { id },
     data: {
       ...data,
       dueDate: toDate(dueDate),
-      createdById: me.id,
-      status: "DRAFT",
-      logs: { create: { status: "DRAFT", userId: me.id, note: "Draft created" } },
+      // A draft's fabric hasn't left yet: it goes to whichever jobber the draft now names.
+      challans: { updateMany: { where: { deletedAt: null }, data: { jobberId: data.jobberId } } },
     },
   });
   revalidatePath("/jobs");
-  return { id: job.id };
+  return { id };
 }
 
 /** Draft → Assigned: the job appears on the jobber's phone and they are notified. */
@@ -104,7 +153,7 @@ export async function deleteJob(id: string): Promise<Result> {
   return {};
 }
 
-/** Everything the View drawer shows: status history and the challans that carried the fabric. */
+/** Everything the View drawer shows: status history and the fabric sent with the job. */
 export async function getJobDetail(id: string) {
   const me = await requirePerm("jobs");
   const job = await db.jobWork.findFirst({
@@ -115,13 +164,27 @@ export async function getJobDetail(id: string) {
       challans: {
         where: { deletedAt: null },
         orderBy: { no: "asc" },
-        select: { id: true, no: true, date: true, lines: { select: { lumps: { select: { meters: true } } } } },
+        select: {
+          id: true,
+          date: true,
+          fabricDetail: true,
+          remarks: true,
+          designPhotoUrl: true,
+          lines: {
+            select: {
+              id: true,
+              design: { select: { colourName: true } },
+              part: { select: { name: true, sort: true } },
+              lumps: { orderBy: { seq: "asc" }, select: { meters: true } },
+            },
+          },
+        },
       },
       qcs: {
         orderBy: { createdAt: "desc" },
         include: {
           createdBy: { select: { name: true } },
-          issues: { include: { resolvedBy: { select: { name: true } } } },
+          issues: true,
         },
       },
     },
@@ -132,11 +195,19 @@ export async function getJobDetail(id: string) {
     createdBy: job.createdBy.name,
     createdAt: job.createdAt,
     logs: job.logs.map((l) => ({ id: l.id, status: l.status, note: l.note, by: l.user.name, at: l.createdAt })),
-    challans: job.challans.map((c) => ({
+    // The fabric that went out with the job (older jobs may have several entries).
+    fabric: job.challans.map((c) => ({
       id: c.id,
-      no: challanNo(c.no),
       date: c.date,
-      meters: sumMeters(c.lines.flatMap((l) => l.lumps.map((x) => x.meters.toString()))),
+      fabricDetail: c.fabricDetail,
+      remarks: c.remarks,
+      photoUrl: c.designPhotoUrl,
+      lines: [...c.lines]
+        .sort((a, b) => a.design.colourName.localeCompare(b.design.colourName) || a.part.sort - b.part.sort)
+        .map((l) => {
+          const lumps = l.lumps.map((x) => x.meters.toString());
+          return { id: l.id, design: l.design.colourName, part: l.part.name, lumps, total: sumMeters(lumps) };
+        }),
     })),
     qcs: job.qcs.map((q) => ({
       id: q.id,
@@ -152,8 +223,6 @@ export async function getJobDetail(id: string) {
         type: i.type,
         qty: i.qty,
         note: i.note,
-        resolvedAt: i.resolvedAt,
-        resolvedBy: i.resolvedBy?.name ?? null,
       })),
     })),
   };
@@ -161,8 +230,9 @@ export async function getJobDetail(id: string) {
 
 /**
  * Sent Back → QC. Not received (sent − received) and rejected pieces become open issues, along
- * with any other issue listed. No issues: Completed. Issues + accept: Completed, issues stay open
- * to follow up. Issues + rework: back to the jobber as In Progress with the list of what to fix.
+ * with any other issue listed. No issues: Completed. Issues + accept: Completed, the shortfall is
+ * accepted as final (kept in the QC log, never counted as open). Issues + rework: the goods go back to the jobber as Fabric Received, so their next
+ * step is to start the work again ("Start rework"), with the list of what to fix.
  */
 export async function confirmReceipt(id: string, input: unknown): Promise<Result> {
   const me = await requirePerm("jobs", "modify");
@@ -171,15 +241,21 @@ export async function confirmReceipt(id: string, input: unknown): Promise<Result
   if (!parsed.success) return { error: firstError(parsed.error) };
   const { receivedPieces, rejectedPieces, rejectReason, outcome, notes } = parsed.data;
 
-  const job = await db.jobWork.findFirst({ where: { id, deletedAt: null } });
+  const job = await db.jobWork.findFirst({
+    where: { id, deletedAt: null },
+    include: { qcs: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, result: true, issues: { select: { qty: true } } } } },
+  });
   if (!job) return { error: "Job not found" };
   if (job.status !== "SENT_BACK") return { error: "Only jobs the jobber has sent back can be received" };
-  if (job.pieces !== null && receivedPieces !== null && receivedPieces > job.pieces) {
-    return { error: `Received can't be more than the ${job.pieces} pieces sent` };
+  // After a rework only the pieces sent back for it are due, not the whole job again.
+  const lastQc = job.qcs[0];
+  const due = piecesDue(job.pieces, lastQc);
+  if (due !== null && receivedPieces !== null && receivedPieces > due) {
+    return { error: `Received can't be more than the ${due} pieces due back` };
   }
 
   // Counts are worked out here, never trusted from the client.
-  const missingPieces = job.pieces !== null && receivedPieces !== null ? job.pieces - receivedPieces : null;
+  const missingPieces = due !== null && receivedPieces !== null ? due - receivedPieces : null;
   const issues = [
     ...(missingPieces ? [{ type: "MISSING" as const, qty: missingPieces, note: "Not received" }] : []),
     ...(rejectedPieces ? [{ type: "DEFECTIVE" as const, qty: rejectedPieces, note: rejectReason ?? "Rejected in QC" }] : []),
@@ -188,7 +264,7 @@ export async function confirmReceipt(id: string, input: unknown): Promise<Result
   if (outcome === "REWORK" && issues.length === 0) return { error: "Nothing is rejected or missing, so there's nothing to rework" };
 
   const result = issues.length === 0 ? "PASSED" : outcome === "REWORK" ? "REWORK" : "ISSUES_ACCEPTED";
-  const to = result === "REWORK" ? "IN_PROGRESS" : "COMPLETED";
+  const to = result === "REWORK" ? "MATERIAL_RECEIVED" : "COMPLETED";
   const issueText = issues.map((i) => `${i.qty ? `${i.qty} ` : ""}${QC_ISSUE_LABEL[i.type].toLowerCase()}${i.note ? ` (${i.note})` : ""}`).join(", ");
   const summary = [
     QC_RESULT[result].label,
@@ -212,10 +288,15 @@ export async function confirmReceipt(id: string, input: unknown): Promise<Result
           result,
           notes,
           createdById: me.id,
-          issues: { create: issues },
+          // Accepted shortfall (e.g. 10 pieces lost) is settled now; only rework leaves issues open.
+          issues: { create: result === "ISSUES_ACCEPTED" ? issues.map((i) => ({ ...i, resolvedAt: new Date(), resolvedById: me.id })) : issues },
         },
       });
       await tx.jobStatusLog.create({ data: { jobWorkId: id, status: to, userId: me.id, note: summary.slice(0, 500) } });
+      // This round re-checks what the rework was for, so its issues are replaced by this QC's.
+      if (lastQc?.result === "REWORK") {
+        await tx.qcIssue.updateMany({ where: { qcId: lastQc.id, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedById: me.id } });
+      }
       // A clean pass after rework means the earlier issues were fixed.
       if (result === "PASSED") {
         await tx.qcIssue.updateMany({ where: { qc: { jobWorkId: id }, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedById: me.id } });
@@ -230,16 +311,6 @@ export async function confirmReceipt(id: string, input: unknown): Promise<Result
     body: result === "REWORK" ? issueText : QC_RESULT[result].label,
     url: "/jobs",
   });
-  revalidatePath("/jobs");
-  return {};
-}
-
-/** Closes one QC issue once it's been sorted out (pieces delivered, defect fixed, etc.). */
-export async function resolveQcIssue(issueId: string): Promise<Result> {
-  const me = await requirePerm("jobs", "modify");
-  if (me.role === "JOBBER") return { error: "Only the office can close QC issues" };
-  const r = await db.qcIssue.updateMany({ where: { id: issueId, resolvedAt: null }, data: { resolvedAt: new Date(), resolvedById: me.id } });
-  if (r.count !== 1) return { error: "Issue not found or already resolved" };
   revalidatePath("/jobs");
   return {};
 }

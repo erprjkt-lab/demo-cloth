@@ -10,14 +10,12 @@ import {
   CheckSquareOutlined,
   CloseOutlined,
   DashboardOutlined,
-  FileTextOutlined,
   LogoutOutlined,
   MenuOutlined,
   SafetyCertificateOutlined,
   ScissorOutlined,
   SwapOutlined,
   TeamOutlined,
-  UsergroupAddOutlined,
 } from "@ant-design/icons";
 import { Avatar, Button, Drawer, Dropdown, Layout, Menu } from "antd";
 import type { MenuProps } from "antd";
@@ -34,12 +32,10 @@ type Role = "ADMIN" | "STAFF" | "JOBBER";
 const NAV: { key: string; module: ModuleKey; label: string; jobberLabel?: string; icon: React.ReactNode }[] = [
   { key: "/", module: "dashboard", label: "Dashboard", icon: <DashboardOutlined /> },
   { key: "/jobs", module: "jobs", label: "Job Work", jobberLabel: "My Jobs", icon: <ScissorOutlined /> },
-  { key: "/challans", module: "challans", label: "Challans", jobberLabel: "My Challans", icon: <FileTextOutlined /> },
   { key: "/catalogs", module: "catalogs", label: "Catalogues", icon: <BookOutlined /> },
   { key: "/jobbers", module: "jobbers", label: "Jobbers", icon: <TeamOutlined /> },
   { key: "/transfers", module: "transfers", label: "Transfers", icon: <SwapOutlined /> },
   { key: "/tasks", module: "tasks", label: "Tasks", jobberLabel: "My Tasks", icon: <CheckSquareOutlined /> },
-  { key: "/admin/users", module: "users", label: "Users", icon: <UsergroupAddOutlined /> },
   { key: "/admin/masters", module: "masters", label: "Masters", icon: <AppstoreOutlined /> },
   { key: "/admin/permissions", module: "permissions", label: "Permissions", icon: <SafetyCertificateOutlined /> },
 ];
@@ -78,7 +74,7 @@ export function AppShell({
       label: (
         <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           {label}
-          {count > 0 && <span style={{ fontSize: 12, color: "#7DD3FC" }}>{count}</span>}
+          {count > 0 && <span style={{ fontSize: 13, color: "#7DD3FC" }}>{count}</span>}
         </span>
       ),
     };
@@ -133,7 +129,7 @@ export function AppShell({
         style={{ display: "flex", alignItems: "center", gap: 10, minHeight: 44, padding: 0, border: 0, background: "transparent", cursor: "pointer", font: "inherit" }}
       >
         {!phone && <span style={{ fontSize: 14, color: "#475569", maxWidth: 200, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{user.name}</span>}
-        <Avatar size={32} style={{ background: "#0369A1", fontSize: 13, fontWeight: 600, flexShrink: 0 }}>
+        <Avatar size={32} style={{ background: "#0369A1", fontSize: 14, fontWeight: 600, flexShrink: 0 }}>
           {initial}
         </Avatar>
       </button>
@@ -186,9 +182,9 @@ export function AppShell({
         <Header
           style={{
             background: "#FFFFFF",
-            height: phone ? 56 : 64,
+            height: 52,
             lineHeight: "normal",
-            padding: phone ? "0 12px 0 4px" : tablet ? "0 28px" : "0 40px",
+            padding: phone ? "0 12px 0 4px" : tablet ? "0 20px" : "0 28px",
             display: "flex",
             alignItems: "center",
             gap: 8,
@@ -206,17 +202,16 @@ export function AppShell({
         </Header>
 
         <Content
+          className="app-content"
           style={{
-            // Bottom padding clears the iPhone home bar.
-            padding: phone ? "20px 16px calc(20px + env(safe-area-inset-bottom))" : tablet ? 28 : "32px 40px",
+            // Bottom padding clears the iPhone home bar. Scrolling is set in globals.css (.app-content).
+            padding: phone ? "14px 16px calc(16px + env(safe-area-inset-bottom))" : tablet ? "16px 20px" : "18px 28px",
             background: "#F8FAFC",
-            overflowY: "auto",
-            overflowX: "hidden",
             flex: 1,
             minWidth: 0,
           }}
         >
-          <div style={{ maxWidth: 1440, margin: "0 auto", width: "100%" }}>{children}</div>
+          <div className="app-page" style={{ maxWidth: 1440, margin: "0 auto", width: "100%" }}>{children}</div>
         </Content>
       </Layout>
     </Layout>

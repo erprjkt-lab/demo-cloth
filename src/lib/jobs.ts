@@ -3,15 +3,15 @@
 export const JOB_STEPS = ["DRAFT", "ASSIGNED", "MATERIAL_RECEIVED", "IN_PROGRESS", "FINISHED", "SENT_BACK", "COMPLETED"] as const;
 export type JobStatus = (typeof JOB_STEPS)[number];
 
-/** Label and dot colour (design system: status is a coloured dot plus text, never a filled tag). */
-export const JOB_STATUS: Record<JobStatus, { label: string; color: string }> = {
-  DRAFT: { label: "Draft", color: "#D97706" },
-  ASSIGNED: { label: "Assigned", color: "#94A3B8" },
-  MATERIAL_RECEIVED: { label: "Fabric received", color: "#0891B2" },
-  IN_PROGRESS: { label: "In progress", color: "#0284C7" },
-  FINISHED: { label: "Finished", color: "#7C3AED" },
-  SENT_BACK: { label: "Sent back", color: "#EA580C" },
-  COMPLETED: { label: "Completed", color: "#16A34A" },
+/** Each step its own hue: `color` is the dot and text, `bg` the pill behind it. */
+export const JOB_STATUS: Record<JobStatus, { label: string; color: string; bg: string }> = {
+  DRAFT: { label: "Draft", color: "#B45309", bg: "#FEF3C7" },
+  ASSIGNED: { label: "Assigned", color: "#1D4ED8", bg: "#DBEAFE" },
+  MATERIAL_RECEIVED: { label: "Fabric received", color: "#0E7490", bg: "#CFFAFE" },
+  IN_PROGRESS: { label: "In progress", color: "#4338CA", bg: "#E0E7FF" },
+  FINISHED: { label: "Finished", color: "#7E22CE", bg: "#F3E8FF" },
+  SENT_BACK: { label: "Sent back", color: "#C2410C", bg: "#FFEDD5" },
+  COMPLETED: { label: "Completed", color: "#15803D", bg: "#DCFCE7" },
 };
 
 /** The button that moves a job to its next step, and who takes that step. */
@@ -40,12 +40,23 @@ export function canSetStatus(role: "ADMIN" | "STAFF" | "JOBBER", from: JobStatus
   return nextStatus(from) === to && NEXT_STEP[from]?.by === "JOBBER";
 }
 
+/**
+ * Pieces due back in this QC round. After a rework, only what that QC sent back (the sum of its
+ * issue quantities, e.g. the 10 not received), never more than were sent. Otherwise, or when
+ * the rework named no quantities, every piece sent. The QC dialog and confirmReceipt both use it.
+ */
+export function piecesDue(pieces: number | null, lastQc?: { result: string; issues: { qty: number | null }[] } | null) {
+  if (pieces === null || lastQc?.result !== "REWORK") return pieces;
+  const back = lastQc.issues.reduce((s, i) => s + (i.qty ?? 0), 0);
+  return back > 0 ? Math.min(back, pieces) : pieces;
+}
+
 export const jobNo = (no: number) => `JW-${String(no).padStart(4, "0")}`;
 
 // Quality check when a job comes back (Sent Back → Confirm Received).
 export const QC_RESULT = {
   PASSED: { label: "QC passed", color: "#16A34A" },
-  ISSUES_ACCEPTED: { label: "Accepted with issues", color: "#B45309" },
+  ISSUES_ACCEPTED: { label: "Closed with shortfall", color: "#B45309" },
   REWORK: { label: "Sent for rework", color: "#B91C1C" },
 } as const;
 export type QcResult = keyof typeof QC_RESULT;

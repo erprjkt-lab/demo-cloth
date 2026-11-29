@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { CloseOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
-import { Alert, App, Button, DatePicker, Drawer, Dropdown, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
+import { Alert, App, Button, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, thumb } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
 import {
   canSetStatus,
@@ -24,8 +24,8 @@ import {
   type QcResult,
 } from "@/lib/jobs";
 import type { Action } from "@/lib/permissions";
-import { PushToggle } from "../tasks/PushToggle";
-import { approveJob, deleteJob, getJobDetail, resolveQcIssue, saveJob, setJobStatus } from "./actions";
+import { sumMeters } from "@/lib/validation";
+import { approveJob, deleteJob, getJobDetail, saveJob, setJobStatus } from "./actions";
 import { QcModal } from "./QcModal";
 
 type Role = "ADMIN" | "STAFF" | "JOBBER";
@@ -39,6 +39,8 @@ export type JobRow = {
   catalogId: string | null;
   catalog: string | null;
   pieces: number | null;
+  /** Pieces due back at the next QC: all of them, or after a rework only what went back. */
+  due: number | null;
   dueDate: string | null;
   notes: string | null;
   status: JobStatus;
@@ -56,6 +58,10 @@ type Detail = NonNullable<Awaited<ReturnType<typeof getJobDetail>>>;
 
 const n = (v: number) => v.toLocaleString("en-IN");
 const WITH_JOBBER: JobStatus[] = ["ASSIGNED", "MATERIAL_RECEIVED", "IN_PROGRESS", "FINISHED"];
+
+/** The next step's button text; a job sent back for rework restarts with "Start rework". */
+const stepLabel = (r: { status: JobStatus; fix: string | null }) =>
+  r.fix && r.status === "MATERIAL_RECEIVED" ? "Start rework" : (NEXT_STEP[r.status]?.label ?? "");
 
 type Tab = "all" | "drafts" | "with" | "receive" | "completed" | "issues" | "todo" | "done";
 const IN_TAB: Record<Tab, (r: JobRow) => boolean> = {
@@ -85,7 +91,7 @@ function whoseTurn(r: JobRow, office: boolean) {
   return by === "JOBBER" ? "your turn" : "with the office";
 }
 
-const muted: React.CSSProperties = { fontSize: 13, color: "#64748B" };
+const muted: React.CSSProperties = { fontSize: 14, color: "#475569" };
 const Num = ({ v, tone }: { v: number | null; tone?: string }) =>
   v === null ? <span style={{ color: "#94A3B8" }}>—</span> : <Ledger><span style={{ color: v > 0 ? tone : undefined, fontWeight: v > 0 && tone ? 600 : undefined }}>{n(v)}</span></Ledger>;
 
@@ -96,7 +102,6 @@ export function JobsClient({
   canTransfer,
   initialViewId,
   initialTab,
-  openNew,
   jobbers,
   catalogs,
 }: {
@@ -105,9 +110,8 @@ export function JobsClient({
   perms: Action[];
   canTransfer: boolean;
   initialViewId?: string;
-  /** From the dashboard links (?tab=drafts, ?new=1). */
+  /** From the dashboard links (?tab=drafts). */
   initialTab?: string;
-  openNew?: boolean;
   jobbers: Option[];
   catalogs: Option[];
 }) {
@@ -118,7 +122,7 @@ export function JobsClient({
   // Everything is listed by default, completed jobs included; the tabs narrow it down.
   const [tab, setTab] = useState<Tab>(initialTab && initialTab in IN_TAB ? (initialTab as Tab) : office ? "all" : "todo");
   const [qcJob, setQcJob] = useState<JobRow | null>(null);
-  const [editing, setEditing] = useState<JobRow | null | undefined>(undefined); // undefined = closed, null = new
+  const [editing, setEditing] = useState<JobRow>(); // new jobs have their own page (/jobs/new)
   const [viewingId, setViewingId] = useState<string | null>(null);
   // Always the latest row, so a refresh after an action updates the open drawer too.
   const viewing = rows.find((r) => r.id === viewingId) ?? null;
@@ -127,11 +131,6 @@ export function JobsClient({
     if (initialViewId) setViewingId(initialViewId);
   }, [initialViewId]);
   const [form] = Form.useForm();
-  useEffect(() => {
-    if (openNew && office && perms.includes("write")) openForm(null);
-    // Only on arrival.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openNew]);
   const [saving, setSaving] = useState<"draft" | "approve" | null>(null);
 
   const tabs: { key: Tab; label: string }[] = office
@@ -149,41 +148,53 @@ export function JobsClient({
       ];
   const filtered = rows.filter(IN_TAB[tab]);
 
-  /** The jobber's own next step for this row (button in their list), if any. */
-  const jobberStep = (r: JobRow) => {
+  /**
+   * The button in a row, if this user has a step to take there: the jobber's own next step, or for
+   * the office "Receive & QC" on a job that's been sent back (opens the QC dialog, no confirm).
+   */
+  const rowStep = (r: JobRow) => {
+    if (!perms.includes("modify")) return null;
+    if (office) return r.status === "SENT_BACK" ? { label: NEXT_STEP.SENT_BACK!.label, go: () => setQcJob(r), confirm: false } : null;
     const to = nextStatus(r.status);
-    if (office || !to || !perms.includes("modify") || !canSetStatus(role, r.status, to)) return null;
-    return { label: NEXT_STEP[r.status]!.label, go: () => run(setJobStatus(r.id, to), `${jobNo(r.no)}: ${JOB_STATUS[to].label}`) };
+    if (!to || !canSetStatus(role, r.status, to)) return null;
+    return { label: stepLabel(r), go: () => run(setJobStatus(r.id, to), `${jobNo(r.no)}: ${JOB_STATUS[to].label}`), confirm: true };
   };
   const stepButton = (r: JobRow, block?: boolean) => {
-    const step = jobberStep(r);
+    const step = rowStep(r);
+    if (!step) return null;
+    const btn = (
+      <Button type="primary" block={block} onClick={step.confirm ? undefined : step.go} style={block ? { height: 48, fontSize: 15 } : undefined}>
+        {step.label}
+      </Button>
+    );
     return (
-      step && (
-        <span onClick={(e) => e.stopPropagation()} style={block ? { display: "block" } : undefined}>
+      <span onClick={(e) => e.stopPropagation()} style={block ? { display: "block" } : undefined}>
+        {step.confirm ? (
           <Popconfirm title={`${step.label} for ${jobNo(r.no)}?`} okText="Yes" onConfirm={step.go}>
-            <Button type="primary" block={block} style={block ? { height: 48, fontSize: 15 } : undefined}>
-              {step.label}
-            </Button>
+            {btn}
           </Popconfirm>
-        </span>
-      )
+        ) : (
+          btn
+        )}
+      </span>
     );
   };
 
-  function openForm(row: JobRow | null) {
+  function openForm(row: JobRow) {
     form.resetFields();
-    if (row) form.setFieldsValue({ ...row, dueDate: row.dueDate ? dayjs(row.dueDate) : null });
+    form.setFieldsValue({ ...row, dueDate: row.dueDate ? dayjs(row.dueDate) : null });
     setEditing(row);
   }
 
-  /** Saves the job (always as a draft when new); "approve" also assigns it to the jobber right away. */
+  /** Saves the edit; on a draft, "approve" also assigns it to the jobber right away. */
   async function submit(mode: "draft" | "approve") {
+    if (!editing) return;
     const v = await form.validateFields();
     setSaving(mode);
-    const res = await saveJob(editing?.id ?? null, { ...v, dueDate: v.dueDate ? v.dueDate.format("YYYY-MM-DD") : null });
+    const res = await saveJob(editing.id, { ...v, dueDate: v.dueDate ? v.dueDate.format("YYYY-MM-DD") : null });
     const ok =
       res.error || mode === "draft"
-        ? await run(Promise.resolve(res), editing ? "Job updated" : "Draft saved. Approve it to assign the jobber.")
+        ? await run(Promise.resolve(res), "Job updated")
         : await run(approveJob(res.id!), "Job approved and assigned to the jobber");
     setSaving(null);
     if (ok) setEditing(undefined);
@@ -194,7 +205,7 @@ export function JobsClient({
       <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.title}>
         {r.title}
       </div>
-      <div style={{ fontSize: 12, color: "#64748B", marginTop: 2 }}>
+      <div style={{ fontSize: 13, color: "#475569", marginTop: 2 }}>
         <Ledger>{jobNo(r.no)}</Ledger>
         {!office && r.pieces ? ` · ${n(r.pieces)} pcs` : ""}
       </div>
@@ -203,9 +214,9 @@ export function JobsClient({
   const statusCell = (r: JobRow, withQc: boolean) => (
     <div>
       <JobStatusDot status={r.status} />
-      {withQc && qcLine(r) && <div style={{ fontSize: 12, color: "#64748B", marginTop: 3 }}>{qcLine(r)}</div>}
+      {withQc && qcLine(r) && <div style={{ fontSize: 13, color: "#475569", marginTop: 3 }}>{qcLine(r)}</div>}
       {r.openIssues > 0 && (
-        <div style={{ fontSize: 12, color: "#B91C1C", marginTop: 3 }}>
+        <div style={{ fontSize: 13, color: "#B91C1C", marginTop: 3 }}>
           {r.openIssues} open QC issue{r.openIssues === 1 ? "" : "s"}
         </div>
       )}
@@ -223,6 +234,8 @@ export function JobsClient({
         { title: "Rejected", dataIndex: "rejected", align: "right", responsive: ["xl"], render: (v) => <Num v={v} tone="#B91C1C" /> },
         { title: "Not received", dataIndex: "notReceived", align: "right", responsive: ["xl"], render: (v) => <Num v={v} tone="#B45309" /> },
         { title: "Due", key: "due", align: "right", render: (_, r) => dueCell(r) },
+        // Only when a row in view has something to do (e.g. Receive & QC), so other tabs keep the space.
+        { title: "", key: "step", align: "right", hidden: !filtered.some((r) => rowStep(r)), render: (_, r) => stepButton(r) },
       ]
     : [
         { title: "Job", key: "job", render: (_, r) => jobCell(r) },
@@ -239,20 +252,20 @@ export function JobsClient({
           <span style={muted}>
             <Ledger>{jobNo(r.no)}</Ledger> · {office ? r.jobber : r.pieces ? `${n(r.pieces)} pcs` : "—"}
           </span>
-          <span style={{ fontSize: 13 }}>
+          <span style={{ fontSize: 14 }}>
             <JobStatusDot status={r.status} size={7} />
           </span>
-          {qcLine(r) && <span style={{ fontSize: 12, color: "#64748B" }}>{qcLine(r)}</span>}
+          {qcLine(r) && <span style={{ fontSize: 13, color: "#475569" }}>{qcLine(r)}</span>}
           {office && r.openIssues > 0 && (
-            <span style={{ fontSize: 12, color: "#B91C1C" }}>
+            <span style={{ fontSize: 13, color: "#B91C1C" }}>
               {r.openIssues} open QC issue{r.openIssues === 1 ? "" : "s"}
             </span>
           )}
         </div>
-        <span style={{ flexShrink: 0, fontSize: 13 }}>{dueCell(r)}</span>
+        <span style={{ flexShrink: 0, fontSize: 14 }}>{dueCell(r)}</span>
       </div>
       {!office && r.fix && <span style={{ fontSize: 14, color: "#B91C1C" }}>Sent back to fix: {r.fix}</span>}
-      {!office && stepButton(r, true)}
+      {stepButton(r, true)}
     </div>
   );
 
@@ -264,15 +277,15 @@ export function JobsClient({
         actions={
           office &&
           perms.includes("write") && (
-            <Button type="primary" onClick={() => openForm(null)}>
-              New job
-            </Button>
+            <Link href="/jobs/new">
+              <Button type="primary">New job</Button>
+            </Link>
           )
         }
       />
 
-      {!office && <PushToggle />}
       <DataTable<JobRow>
+        fill
         columns={columns}
         data={filtered}
         totalLabel="jobs"
@@ -284,8 +297,8 @@ export function JobsClient({
       />
 
       <Drawer
-        title={editing ? `Edit ${jobNo(editing.no)}` : "New job"}
-        open={editing !== undefined}
+        title={editing ? `Edit ${jobNo(editing.no)}` : "Edit job"}
+        open={!!editing}
         onClose={() => setEditing(undefined)}
         size={useDrawerSize(520)}
         footer={
@@ -310,7 +323,7 @@ export function JobsClient({
           </div>
         }
       >
-        {(!editing || editing.status === "DRAFT") && (
+        {editing?.status === "DRAFT" && (
           <p style={{ ...muted, fontSize: 14, marginTop: 0, marginBottom: 20 }}>
             {canApprove
               ? "A draft stays with the office. Approve it to assign it: the jobber is notified and can start."
@@ -335,8 +348,15 @@ export function JobsClient({
               options={jobbers.map((j) => ({ value: j.id, label: j.name }))}
             />
           </Form.Item>
-          <Form.Item name="catalogId" label="Catalogue">
-            <Select allowClear showSearch optionFilterProp="label" placeholder="Select catalogue" options={catalogs.map((c) => ({ value: c.id, label: c.name }))} />
+          <Form.Item name="catalogId" label="Catalogue" extra={editing?.challans ? "The fabric lines are from this catalogue." : undefined}>
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              placeholder="Select catalogue"
+              disabled={!!editing?.challans}
+              options={catalogs.map((c) => ({ value: c.id, label: c.name }))}
+            />
           </Form.Item>
           <Form.Item name="pieces" label="Pieces">
             <InputNumber min={1} style={{ width: "100%" }} placeholder="e.g. 1000" inputMode="numeric" />
@@ -344,7 +364,7 @@ export function JobsClient({
           <Form.Item name="dueDate" label="Due date">
             <DatePicker style={{ width: "100%" }} format="DD MMM YYYY" inputReadOnly />
           </Form.Item>
-          <Form.Item name="notes" label="Notes">
+          <Form.Item name="notes" label="Remarks">
             <Input.TextArea rows={3} />
           </Form.Item>
         </Form>
@@ -359,7 +379,16 @@ export function JobsClient({
         canTransfer={canTransfer}
         onReceive={() => viewing && setQcJob(viewing)}
         onEdit={() => viewing && openForm(viewing)}
-        onClose={() => setViewingId(null)}
+        onClose={() => {
+          setViewingId(null);
+          // Drop ?view= so a reload or a copied link doesn't reopen the drawer. replaceState (not
+          // router.replace) only edits the address bar: no refetch, no new history entry.
+          const url = new URL(window.location.href);
+          if (url.searchParams.has("view")) {
+            url.searchParams.delete("view");
+            window.history.replaceState(null, "", url);
+          }
+        }}
       />
 
       <QcModal job={qcJob} onClose={() => setQcJob(null)} />
@@ -402,8 +431,6 @@ function JobViewDrawer({
   // Reload whenever a different job (or a new status of the same job) is shown.
   const jobId = job?.id;
   const jobStatus = job?.status;
-  // Resolving an issue doesn't change the status, so it bumps this to reload the detail.
-  const [reloads, setReloads] = useState(0);
   useEffect(() => {
     if (!jobId) return;
     let live = true;
@@ -412,7 +439,7 @@ function JobViewDrawer({
     return () => {
       live = false;
     };
-  }, [jobId, jobStatus, reloads]);
+  }, [jobId, jobStatus]);
   const d = detail && detail.id === jobId ? detail : null;
 
   const next = job && nextStatus(job.status);
@@ -425,7 +452,7 @@ function JobViewDrawer({
         : job.status === "SENT_BACK"
           ? office && canModify && { label: NEXT_STEP.SENT_BACK!.label, go: onReceive }
           : canModify && canSetStatus(role, job.status, next) && (!office || NEXT_STEP[job.status]?.by !== "JOBBER")
-            ? { label: NEXT_STEP[job.status]!.label, go: () => run(setJobStatus(job.id, next, note), `${jobNo(job.no)}: ${JOB_STATUS[next].label}`).then((ok) => ok && setNote("")) }
+            ? { label: stepLabel(job), go: () => run(setJobStatus(job.id, next, note), `${jobNo(job.no)}: ${JOB_STATUS[next].label}`).then((ok) => ok && setNote("")) }
             : null;
   const confirmMain = job?.status !== "SENT_BACK";
 
@@ -441,7 +468,7 @@ function JobViewDrawer({
           next &&
           NEXT_STEP[job.status]?.by === "JOBBER" && {
             key: "step",
-            label: `${NEXT_STEP[job.status]!.label} (for ${job.jobber})`,
+            label: `${stepLabel(job)} (for ${job.jobber})`,
             onClick: () => run(setJobStatus(job.id, next), `${jobNo(job.no)}: ${JOB_STATUS[next].label}`),
           },
         canDelete && { key: "delete", label: "Delete", icon: <DeleteOutlined />, danger: true, onClick: () => confirmDelete() },
@@ -467,7 +494,7 @@ function JobViewDrawer({
         ["Catalogue", job.catalog ?? "—"],
         ["Pieces sent", job.pieces ? <Ledger>{n(job.pieces)}</Ledger> : "—"],
         ["Due", <Due key="due" at={job.dueDate} done={job.status === "COMPLETED"} />],
-        ...(job.notes ? [["Notes", job.notes] as [string, React.ReactNode]] : []),
+        ...(job.notes ? [["Remarks", job.notes] as [string, React.ReactNode]] : []),
         ["Created", d ? `${d.createdBy} · ${fmtDate(new Date(d.createdAt))}` : "…"],
       ]
     : [];
@@ -481,24 +508,8 @@ function JobViewDrawer({
       styles={{ header: { display: "none" }, body: { padding: 0 }, footer: { padding: `12px ${pad}px calc(12px + env(safe-area-inset-bottom))` } }}
       footer={
         job &&
-        (more.length > 0 || main) && (
+        main && (
           <div style={{ display: "flex", gap: 10 }}>
-            {more.length > 0 && (
-              <Dropdown
-                trigger={["click"]}
-                placement="topLeft"
-                menu={{
-                  items: more.map(({ key, label, icon, danger }) => ({ key, label, icon, danger })),
-                  onClick: ({ key }) => {
-                    const m = more.find((x) => x.key === key)!;
-                    if ("href" in m && m.href) router.push(m.href);
-                    else if ("onClick" in m) m.onClick?.();
-                  },
-                }}
-              >
-                <Button style={{ height: 48, paddingInline: 18 }}>More</Button>
-              </Dropdown>
-            )}
             {main &&
               (confirmMain ? (
                 <Popconfirm title={`${main.label} for ${jobNo(job.no)}?`} okText="Yes" onConfirm={main.go}>
@@ -524,11 +535,29 @@ function JobViewDrawer({
               </Ledger>
               <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>{job.title}</h2>
               <span style={{ fontSize: 14 }}>
-                <StatusDot color={JOB_STATUS[job.status].color} label={turn ? `${JOB_STATUS[job.status].label} · ${turn}` : JOB_STATUS[job.status].label} />
+                <JobStatusDot status={job.status} label={turn ? `${JOB_STATUS[job.status].label} · ${turn}` : undefined} />
               </span>
             </div>
-            <Button type="text" aria-label="Close" style={{ width: 44, height: 44 }} icon={<CloseOutlined style={{ color: "#64748B" }} />} onClick={onClose} />
+            <Button type="text" aria-label="Close" style={{ width: 44, height: 44 }} icon={<CloseOutlined style={{ color: "#475569" }} />} onClick={onClose} />
           </div>
+
+          {/* Every action in view at the top, not tucked in a menu. */}
+          {more.length > 0 && (
+            <div style={{ padding: `8px ${pad}px`, display: "flex", flexWrap: "wrap", gap: 6, borderBottom: "1px solid #EEF2F6" }}>
+              {more.map((m) => (
+                <Button
+                  key={m.key}
+                  size="small"
+                  style={{ fontSize: 13 }}
+                  icon={m.icon}
+                  danger={"danger" in m && m.danger}
+                  onClick={() => ("href" in m && m.href ? router.push(m.href) : "onClick" in m && m.onClick?.())}
+                >
+                  {m.label}
+                </Button>
+              ))}
+            </div>
+          )}
 
           <div style={{ padding: pad, display: "flex", flexDirection: "column", gap: 24 }}>
             {/* Sent back for rework: what to fix comes first. */}
@@ -556,23 +585,23 @@ function JobViewDrawer({
               </span>
             </div>
 
-            <dl style={{ margin: 0, display: "grid", gridTemplateColumns: phone ? "112px 1fr" : "140px 1fr", rowGap: 14, fontSize: phone ? 15 : 14 }}>
+            <dl style={{ margin: 0, display: "grid", gridTemplateColumns: phone ? "112px 1fr" : "140px 1fr", rowGap: 14, fontSize: phone ? 16 : 15 }}>
               {facts.map(([k, v]) => (
                 <div key={k} style={{ display: "contents" }}>
-                  <dt style={{ color: "#64748B" }}>{k}</dt>
-                  <dd style={{ margin: 0, color: "#0F172A", minWidth: 0, overflowWrap: "anywhere" }}>{v}</dd>
+                  <dt style={{ color: "#475569", fontWeight: 500 }}>{k}</dt>
+                  <dd style={{ margin: 0, color: "#0F172A", fontWeight: 600, minWidth: 0, overflowWrap: "anywhere" }}>{v}</dd>
                 </div>
               ))}
             </dl>
 
             {(d?.qcs.length ?? 0) > 0 && (
               <section>
-                <h3 style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 600 }}>Quality check</h3>
+                <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700 }}>Quality check</h3>
                 {d!.qcs.map((q, qi) => (
                   <div key={q.id} style={{ padding: "12px 0", borderTop: "1px solid #F1F5F9", display: "flex", flexDirection: "column", gap: 6 }}>
                     <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
                       <StatusDot color={QC_RESULT[q.result].color} label={QC_RESULT[q.result].label} />
-                      <span style={{ fontSize: 12, color: "#64748B" }}>
+                      <span style={{ fontSize: 13, color: "#475569" }}>
                         {q.by} · {fmtDateTime(q.at)}
                       </span>
                     </div>
@@ -582,46 +611,69 @@ function JobViewDrawer({
                       </span>
                     ) : null}
                     {q.notes && <span style={{ fontSize: 14, color: "#475569" }}>{q.notes}</span>}
-                    {q.issues.map((i) => (
-                      <div key={i.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", minHeight: 36 }}>
-                        <span style={{ fontSize: 14, textDecoration: i.resolvedAt ? "line-through" : undefined, color: i.resolvedAt ? "#94A3B8" : "#0F172A" }}>
+                    {/* A log only: counts are in the line above; other problems (e.g. a reject reason) as plain text.
+                        Issues close by themselves at the next Receive & QC, never by hand. */}
+                    {q.issues
+                      .filter((i) => i.type === "NOT_DONE" || (i.type === "DEFECTIVE" && i.note && i.note !== "Rejected in QC"))
+                      .map((i) => (
+                        <span key={i.id} style={{ fontSize: 14, color: "#475569" }}>
                           {QC_ISSUE_LABEL[i.type]}
                           {i.qty ? ` · ${i.qty}` : ""}
                           {i.note ? ` · ${i.note}` : ""}
                         </span>
-                        {i.resolvedAt ? (
-                          <span style={{ fontSize: 12, color: "#15803D" }}>Resolved{i.resolvedBy ? ` by ${i.resolvedBy}` : ""}</span>
-                        ) : office && canModify ? (
-                          <Popconfirm title="Mark this issue resolved?" okText="Yes" onConfirm={() => run(resolveQcIssue(i.id), "Issue resolved").then((ok) => ok && setReloads((x) => x + 1))}>
-                            <Button type="link" style={{ paddingInline: 0 }}>
-                              Mark resolved
-                            </Button>
-                          </Popconfirm>
-                        ) : (
-                          <span style={{ fontSize: 12, color: "#B91C1C" }}>Open</span>
-                        )}
-                      </div>
-                    ))}
+                      ))}
                   </div>
                 ))}
               </section>
             )}
 
             <section>
-              <h3 style={{ margin: "0 0 8px", fontSize: 15, fontWeight: 600 }}>Fabric sent</h3>
+              <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700, display: "flex", justifyContent: "space-between" }}>
+                Fabric sent
+                {d && d.fabric.length > 0 && (
+                  <Ledger>
+                    <span style={{ fontWeight: 500 }}>{sumMeters(d.fabric.flatMap((f) => f.lines.flatMap((l) => l.lumps)))} m</span>
+                  </Ledger>
+                )}
+              </h3>
               {!d ? (
                 <span style={muted}>Loading…</span>
-              ) : d.challans.length === 0 ? (
-                <span style={muted}>No challan linked yet.{office ? " Link one from New challan." : ""}</span>
+              ) : d.fabric.length === 0 ? (
+                <span style={muted}>No fabric recorded on this job.</span>
               ) : (
-                d.challans.map((c) => (
-                  <div key={c.id} style={{ display: "flex", justifyContent: "space-between", padding: "12px 0", borderTop: "1px solid #F1F5F9", fontSize: phone ? 15 : 14 }}>
-                    <Link href={`/challans/${c.id}`}>
-                      <Ledger>{c.no}</Ledger> <span style={{ color: "#64748B" }}>· {fmtDate(new Date(c.date))}</span>
-                    </Link>
-                    <Ledger>
-                      <span style={{ color: "#334155" }}>{c.meters} m</span>
-                    </Ledger>
+                d.fabric.map((f) => (
+                  <div key={f.id} style={{ display: "flex", flexDirection: "column" }}>
+                    <span style={{ ...muted, paddingBottom: 8 }}>
+                      {fmtDate(new Date(f.date))}
+                      {f.fabricDetail ? ` · ${f.fabricDetail}` : ""}
+                    </span>
+                    {f.lines.map((l) => (
+                      <div key={l.id} style={{ padding: "10px 0", borderTop: "1px solid #F1F5F9", display: "flex", flexDirection: "column", gap: 6 }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: phone ? 15 : 14 }}>
+                          <span>
+                            {l.design} · {l.part}
+                          </span>
+                          <Ledger>
+                            <span style={{ color: "#334155" }}>
+                              {l.lumps.length} lumps · {l.total} m
+                            </span>
+                          </Ledger>
+                        </div>
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                          {l.lumps.map((m, i) => (
+                            <span key={i} style={{ fontSize: 13, padding: "2px 6px", borderRadius: 4, background: "#F1F5F9" }}>
+                              <span style={{ color: "#94A3B8", fontSize: 10 }}>{i + 1}</span> <Ledger>{m}</Ledger>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                    {f.remarks && <span style={{ fontSize: 14, color: "#475569", paddingTop: 8 }}>{f.remarks}</span>}
+                    {f.photoUrl && (
+                      <div style={{ paddingTop: 8 }}>
+                        <Image src={thumb(f.photoUrl, 400)} preview={{ src: f.photoUrl }} width={160} alt="Design" />
+                      </div>
+                    )}
                   </div>
                 ))
               )}
@@ -644,7 +696,7 @@ function JobViewDrawer({
                       content: (
                         <>
                           <b style={{ fontWeight: 600 }}>{JOB_STATUS[l.status].label}</b> · {l.by}
-                          <div style={{ fontSize: 12, color: "#64748B" }}>{fmtDateTime(l.at)}</div>
+                          <div style={{ fontSize: 13, color: "#475569" }}>{fmtDateTime(l.at)}</div>
                           {l.note && <div>{l.note}</div>}
                         </>
                       ),

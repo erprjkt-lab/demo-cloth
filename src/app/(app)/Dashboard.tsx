@@ -51,14 +51,9 @@ export function Dashboard({
         title={greeting}
         subtitle={today}
         actions={
-          <>
-            <Link href="/challans/new">
-              <Button>New challan</Button>
-            </Link>
-            <Link href="/jobs?new=1">
-              <Button type="primary">New job</Button>
-            </Link>
-          </>
+          <Link href="/jobs/new">
+            <Button type="primary">New job</Button>
+          </Link>
         }
       />
 
@@ -78,7 +73,7 @@ export function Dashboard({
               borderTop: phone && i > 1 ? "1px solid #EEF2F6" : undefined,
             }}
           >
-            <span style={{ fontSize: 13, color: "#64748B" }}>{s.label}</span>
+            <span style={{ fontSize: 14, color: "#475569" }}>{s.label}</span>
             <span style={{ fontFamily: FONT_DISPLAY, fontSize: phone ? 26 : 30, fontWeight: 700, lineHeight: 1, color: s.tone ?? "#0F172A" }}>{s.n}</span>
           </Link>
         ))}
@@ -100,7 +95,7 @@ export function Dashboard({
               render: (_, j) => (
                 <div>
                   <div style={{ fontWeight: 500 }}>{j.title}</div>
-                  <div style={{ fontSize: 12, color: "#64748B", marginTop: 2 }}>
+                  <div style={{ fontSize: 13, color: "#475569", marginTop: 2 }}>
                     <Ledger>{jobNo(j.no)}</Ledger>
                   </div>
                 </div>
@@ -114,14 +109,14 @@ export function Dashboard({
             <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
               <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
                 <span style={{ fontSize: 15, fontWeight: 500 }}>{j.title}</span>
-                <span style={{ fontSize: 13, color: "#64748B" }}>
+                <span style={{ fontSize: 14, color: "#475569" }}>
                   <Ledger>{jobNo(j.no)}</Ledger> · {j.jobber}
                 </span>
-                <span style={{ fontSize: 13 }}>
+                <span style={{ fontSize: 14 }}>
                   <JobStatusDot status={j.status} size={7} />
                 </span>
               </div>
-              <span style={{ flexShrink: 0, fontSize: 13 }}>
+              <span style={{ flexShrink: 0, fontSize: 14 }}>
                 <Due at={j.dueDate} />
               </span>
             </div>
@@ -133,7 +128,7 @@ export function Dashboard({
             <h2 style={panelHead}>Needs your attention</h2>
             <div style={{ marginTop: 6 }}>
               {todo.length === 0 ? (
-                <p style={{ ...rowLine, color: "#64748B", margin: 0 }}>All clear. Nothing waiting on you.</p>
+                <p style={{ ...rowLine, color: "#475569", margin: 0 }}>All clear. Nothing waiting on you.</p>
               ) : (
                 todo.map((t) => (
                   <Link key={t.href + t.text} href={t.href} style={rowLine}>
@@ -156,15 +151,15 @@ export function Dashboard({
             </div>
             <div style={{ marginTop: 6 }}>
               {upcoming.length === 0 ? (
-                <p style={{ ...rowLine, color: "#64748B", margin: 0 }}>Nothing due in the next 7 days.</p>
+                <p style={{ ...rowLine, color: "#475569", margin: 0 }}>Nothing due in the next 7 days.</p>
               ) : (
                 upcoming.map((t) => (
                   <Link key={t.id} href="/tasks" style={rowLine}>
                     <span style={{ minWidth: 0 }}>
                       {t.title}
-                      <span style={{ display: "block", fontSize: 12, color: "#64748B" }}>{t.assignedTo}</span>
+                      <span style={{ display: "block", fontSize: 13, color: "#475569" }}>{t.assignedTo}</span>
                     </span>
-                    <span style={{ flexShrink: 0, fontSize: 13 }}>
+                    <span style={{ flexShrink: 0, fontSize: 14 }}>
                       <Due at={t.dueAt} />
                     </span>
                   </Link>

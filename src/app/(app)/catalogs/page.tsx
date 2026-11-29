@@ -6,17 +6,19 @@ import { CatalogsClient } from "./CatalogsClient";
 
 export default async function CatalogsPage() {
   const me = await requirePerm("catalogs");
-  const [catalogs, types] = await Promise.all([
+  const [catalogs, types, parts] = await Promise.all([
     db.catalog.findMany({
       where: { deletedAt: null },
       orderBy: { updatedAt: "desc" },
       include: {
         type: { select: { name: true } },
         sizes: true,
+        perPiece: true,
         designs: { orderBy: { colourName: "asc" }, select: { id: true, colourName: true } },
       },
     }),
     getMasters("CATALOG_TYPE"),
+    getMasters("PART"),
   ]);
 
   return (
@@ -25,6 +27,7 @@ export default async function CatalogsPage() {
       canModify={can(me.perms, "catalogs", "modify")}
       canDelete={can(me.perms, "catalogs", "delete")}
       types={types}
+      parts={parts}
       rows={catalogs.map((c) => ({
         id: c.id,
         name: c.name,
@@ -38,6 +41,7 @@ export default async function CatalogsPage() {
         totalPieces: c.totalPieces,
         designs: c.designs,
         sizes: Object.fromEntries(c.sizes.map((s) => [s.size, s.qty])),
+        perPiece: Object.fromEntries(c.perPiece.map((p) => [p.partId, p.meters.toNumber()])),
         photo: c.photoUrl ? { url: c.photoUrl, publicId: c.photoPublicId ?? "" } : null,
         updatedAt: c.updatedAt,
       }))}

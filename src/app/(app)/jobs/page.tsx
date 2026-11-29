@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
 import { jobScope, requirePerm } from "@/lib/auth";
-import { QC_ISSUE_LABEL } from "@/lib/jobs";
+import { QC_ISSUE_LABEL, piecesDue } from "@/lib/jobs";
 import { can } from "@/lib/permissions";
 import { JobsClient } from "./JobsClient";
 
-export default async function JobsPage({ searchParams }: { searchParams: Promise<{ view?: string; tab?: string; new?: string }> }) {
+export default async function JobsPage({ searchParams }: { searchParams: Promise<{ view?: string; tab?: string }> }) {
   const me = await requirePerm("jobs");
-  const { view, tab, new: openNew } = await searchParams;
+  const { view, tab } = await searchParams;
   const office = me.role !== "JOBBER";
   const canEdit = office && (can(me.perms, "jobs", "write") || can(me.perms, "jobs", "modify"));
 
@@ -22,7 +22,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         _count: { select: { challans: { where: { deletedAt: null } } } },
         qcs: {
           orderBy: { createdAt: "desc" },
-          select: { result: true, receivedPieces: true, missingPieces: true, rejectedPieces: true, issues: { where: { resolvedAt: null }, select: { type: true, qty: true, note: true } } },
+          select: { result: true, receivedPieces: true, missingPieces: true, rejectedPieces: true, issues: { select: { type: true, qty: true, note: true, resolvedAt: true } } },
         },
       },
     }),
@@ -39,10 +39,13 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       canTransfer={office && can(me.perms, "transfers", "write")}
       initialViewId={view}
       initialTab={tab}
-      openNew={openNew === "1"}
       jobbers={jobbers}
       catalogs={catalogs.map((c) => ({ id: c.id, name: `${c.name} ${c.volume ?? ""}`.trim() }))}
-      rows={jobs.map((j) => ({
+      rows={jobs.map((j) => {
+        // Earlier QC rounds (before a rework): what they accepted counts towards "received".
+        const [last, ...older] = j.qcs;
+        const acceptedBefore = older.reduce((s, q) => s + (q.receivedPieces ?? 0) - (q.rejectedPieces ?? 0), 0);
+        return {
         id: j.id,
         no: j.no,
         title: j.title,
@@ -51,23 +54,25 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         catalogId: j.catalogId,
         catalog: j.catalog ? `${j.catalog.name} ${j.catalog.volume ?? ""}`.trim() : null,
         pieces: j.pieces,
+        due: piecesDue(j.pieces, last),
         dueDate: j.dueDate?.toISOString().slice(0, 10) ?? null,
         notes: j.notes,
         status: j.status,
         challans: j._count.challans,
         lastQc: j.qcs[0]?.result ?? null,
         // From the latest QC: what came back, what failed, what never arrived.
-        received: j.qcs[0]?.receivedPieces ?? null,
+        received: last?.receivedPieces != null ? last.receivedPieces + acceptedBefore : null,
         rejected: j.qcs[0]?.rejectedPieces ?? null,
         notReceived: j.qcs[0]?.missingPieces ?? null,
-        openIssues: j.qcs.reduce((n, q) => n + q.issues.length, 0),
+        openIssues: j.qcs.reduce((n, q) => n + q.issues.filter((i) => !i.resolvedAt).length, 0),
         // Sent back for rework: what the jobber has to fix, in one line ("10 missing, 5 loose stitching").
         fix:
           j.qcs[0]?.result === "REWORK" && j.status !== "COMPLETED"
             ? j.qcs[0].issues.map((i) => [i.qty, (i.note || QC_ISSUE_LABEL[i.type]).toLowerCase()].filter(Boolean).join(" ")).join(", ") || null
             : null,
         updatedAt: j.updatedAt,
-      }))}
+        };
+      })}
     />
   );
 }

@@ -9,7 +9,7 @@ import { saveMaster, setMasterActive } from "./actions";
 type Item = { id: string; kind: MasterKind; name: string; sort: number; isActive: boolean; used: number };
 
 const LISTS: { kind: MasterKind; title: string; hint: string; usedOn: [string, string] }[] = [
-  { kind: "PART", title: "Parts", hint: "Picked on every challan line (Top, Pant, Dupatta…)", usedOn: ["challan line", "challan lines"] },
+  { kind: "PART", title: "Parts", hint: "Picked on every fabric line of a job (Top, Pant, Dupatta…)", usedOn: ["fabric line", "fabric lines"] },
   { kind: "CATALOG_TYPE", title: "Catalogue types", hint: "Picked on every catalogue (Single, 2 pcs…)", usedOn: ["catalogue", "catalogues"] },
 ];
 
@@ -48,7 +48,7 @@ export function MastersClient({ items, canWrite, canModify }: { items: Item[]; c
             cardTitle={
               <div style={{ whiteSpace: "normal", padding: "12px 0" }}>
                 {l.title}
-                <div style={{ fontSize: 13, fontWeight: 400, color: "#64748B" }}>{l.hint}</div>
+                <div style={{ fontSize: 14, fontWeight: 400, color: "#475569" }}>{l.hint}</div>
               </div>
             }
             cardExtra={
@@ -69,7 +69,7 @@ export function MastersClient({ items, canWrite, canModify }: { items: Item[]; c
                 dataIndex: "isActive",
                 render: (a: boolean) => <StatusDot color={a ? "#16A34A" : "#94A3B8"} label={a ? "In use" : "Hidden"} />,
               },
-              { title: "Used on", dataIndex: "used", render: (n: number) => <span style={{ color: "#64748B" }}>{n ? `${n} ${l.usedOn[n === 1 ? 0 : 1]}` : "—"}</span> },
+              { title: "Used on", dataIndex: "used", render: (n: number) => <span style={{ color: "#475569" }}>{n ? `${n} ${l.usedOn[n === 1 ? 0 : 1]}` : "—"}</span> },
             ]}
             actions={(i) => [
               { key: "edit", label: "Rename / reorder", hidden: !canModify, onClick: () => open(l.kind, i) },

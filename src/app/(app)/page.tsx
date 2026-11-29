@@ -10,7 +10,7 @@ const RUNNING = ["ASSIGNED", "MATERIAL_RECEIVED", "IN_PROGRESS", "FINISHED", "SE
 export default async function DashboardPage() {
   const me = await requireUser();
   // No dashboard access (jobbers): land on the first menu they do have.
-  if (!can(me.perms, "dashboard")) redirect(can(me.perms, "jobs") ? "/jobs" : can(me.perms, "challans") ? "/challans" : "/tasks");
+  if (!can(me.perms, "dashboard")) redirect(can(me.perms, "jobs") ? "/jobs" : "/tasks");
 
   const now = new Date();
   const weekAhead = new Date(now.getTime() + 7 * 86_400_000);

@@ -3,8 +3,7 @@
 /* Font names (loaded by the <link> in layout.tsx), used by antd's theme and the tokens below. */
 :root {
   --font-inter: "Inter";
-  --font-space-grotesk: "Space Grotesk";
-  --font-plex-mono: "IBM Plex Mono";
+  --font-heading: "Poppins";
 }
 
 /* Tokens for the few places outside antd (login page, brand mark). */
@@ -12,8 +11,7 @@
   --color-brand: #0289c3;
   --color-navy: #0b132b;
   --font-sans: var(--font-inter), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-display: var(--font-space-grotesk), var(--font-inter), -apple-system, sans-serif;
-  --font-mono: var(--font-plex-mono), ui-monospace, "SFMono-Regular", Menlo, monospace;
+  --font-display: var(--font-heading), var(--font-inter), -apple-system, sans-serif;
 }
 
 body {
@@ -28,7 +26,7 @@ h2,
 h3,
 h4 {
   font-family: var(--font-display);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
 /* Sidebar: no scrollbar; the active item is a soft sky pill with a sky icon (design system). */
@@ -38,8 +36,11 @@ h4 {
 .app-sidebar-scroll::-webkit-scrollbar {
   display: none;
 }
+.app-sidebar-menu .ant-menu-item {
+  font-weight: 500;
+}
 .app-sidebar-menu .ant-menu-item-selected {
-  font-weight: 600;
+  font-weight: 700;
 }
 .app-sidebar-menu .ant-menu-item-selected .anticon {
   color: #7dd3fc !important;
@@ -56,20 +57,86 @@ h4 {
   display: none;
 }
 .dt-tabs .ant-tabs-tab {
-  padding: 15px 0;
-  font-weight: 500;
+  padding: 14px 0;
+  font-weight: 600;
 }
 .dt-tabs .ant-tabs-tab-active .ant-tabs-tab-btn {
+  font-weight: 700;
+}
+.dt-tabs .ant-tabs-ink-bar {
+  height: 3px !important;
+}
+
+/* Table header: plain-case labels on one line. */
+.ant-table-wrapper .ant-table-thead > tr > th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Main content scrolls, except on list pages (a .dt-fill table): there the table fills the
+   screen and only its rows scroll, under a header and pagination that stay put. */
+.app-content {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+.app-content:has(.dt-fill) {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.app-content:has(.dt-fill) > .app-page,
+.dt-fill,
+.dt-fill > .ant-card-body,
+.dt-fill .ant-table-wrapper,
+.dt-fill .ant-table-wrapper > .ant-spin,
+.dt-fill .ant-table-wrapper > .ant-spin-nested-loading,
+.dt-fill .ant-spin-container,
+.dt-fill .ant-table,
+.dt-fill .ant-table-container {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dt-fill .ant-table-body {
+  flex: 1 1 0;
+  min-height: 0;
+  max-height: none !important;
+}
+.dt-fill .ant-table-pagination {
+  flex: none;
+  margin: 0 !important;
+  padding: 10px 16px;
+  border-top: 1px solid #eef2f6;
+}
+
+/* Form labels and detail labels stand out from what is typed or shown. */
+.ant-form-item-label > label {
+  font-weight: 600;
+}
+.ant-descriptions-item-content {
   font-weight: 600;
 }
 
-/* Table rows: hairline dividers, no header fill. */
-.ant-table-wrapper .ant-table-thead > tr > th {
-  font-weight: 500;
+/* Numbers that should line up in a column: same font, fixed-width digits, a little heavier. */
+.ledger {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
-/* Numbers that should line up in a column (CoreFlow "ledger" face). */
-.ledger {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+/* Loading skeleton: soft grey blocks with a slow light sweep (still for reduced motion). */
+.sk {
+  background: linear-gradient(90deg, #e2e8f0 0%, #e2e8f0 35%, #f1f5f9 50%, #e2e8f0 65%, #e2e8f0 100%);
+  background-size: 300% 100%;
+  animation: sk-sweep 1.6s ease-in-out infinite;
+}
+@keyframes sk-sweep {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; }
+}
+.sk.sk-brand {
+  background-image: linear-gradient(90deg, #cfe3f3 0%, #cfe3f3 35%, #e6f1fa 50%, #cfe3f3 65%, #cfe3f3 100%);
 }

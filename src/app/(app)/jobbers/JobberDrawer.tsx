@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button, Col, Drawer, Form, Input, Row, Space } from "antd";
+import { Button, Col, Divider, Drawer, Form, Input, Row, Space, Typography } from "antd";
 import { useRun, useDrawerSize } from "@/components/ui";
 import { saveJobber } from "./actions";
 
@@ -13,6 +13,8 @@ export type Jobber = {
   mobile1: string;
   mobile2: string | null;
   address: string | null;
+  /** The jobber's login; null for a jobber saved before logins were part of the form. */
+  username: string | null;
 };
 
 /** Create (jobber = null) or edit a jobber. open = jobber !== undefined. */
@@ -81,6 +83,37 @@ export function JobberDrawer({ jobber, onClose }: { jobber: Jobber | null | unde
         <Form.Item name="address" label="Address">
           <Input.TextArea rows={3} />
         </Form.Item>
+
+        <Divider style={{ margin: "8px 0 16px" }} />
+        <Typography.Text strong>Login</Typography.Text>
+        <Typography.Paragraph type="secondary" style={{ margin: "2px 0 12px" }}>
+          The jobber signs in with these to see their jobs and tasks on the phone.
+        </Typography.Paragraph>
+        <Row gutter={12}>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="username"
+              label="User ID"
+              normalize={(v: string) => v?.toLowerCase()}
+              rules={[
+                { required: true, message: "Enter a user ID" },
+                { pattern: /^[a-z0-9._-]{3,30}$/, message: "3-30 letters, digits, . _ -" },
+              ]}
+            >
+              <Input autoComplete="off" autoCapitalize="none" />
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={12}>
+            <Form.Item
+              name="password"
+              label={jobber?.username ? "New password" : "Password"}
+              extra={jobber?.username ? "Leave blank to keep the current one" : undefined}
+              rules={[{ required: !jobber?.username, message: "Set a password" }, { min: 8, message: "At least 8 characters" }]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+          </Col>
+        </Row>
       </Form>
     </Drawer>
   );

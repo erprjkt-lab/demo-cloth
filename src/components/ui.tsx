@@ -5,16 +5,11 @@
 import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  EllipsisOutlined,
-  LeftOutlined,
-  SearchOutlined,
-} from "@ant-design/icons";
+import { LeftOutlined, SearchOutlined } from "@ant-design/icons";
 import {
   App,
   Button,
   Card,
-  Dropdown,
   Empty,
   Grid,
   Input,
@@ -64,7 +59,7 @@ export function PageHeader({
     .reverse()
     .find((b) => b.href && b.href !== "/");
   return (
-    <div style={{ marginBottom: phone ? 16 : 20 }}>
+    <div style={{ marginBottom: phone ? 12 : 14, flex: "none" }}>
       {back && (
         <Link
           href={back.href!}
@@ -72,9 +67,9 @@ export function PageHeader({
             display: "inline-flex",
             alignItems: "center",
             gap: 4,
-            minHeight: 32,
+            minHeight: 28,
             fontSize: 14,
-            color: "#64748B",
+            color: "#475569",
           }}
         >
           <LeftOutlined style={{ fontSize: 11 }} /> {back.label}
@@ -84,7 +79,7 @@ export function PageHeader({
         style={{
           display: "flex",
           flexWrap: "wrap",
-          alignItems: "flex-end",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: 12,
         }}
@@ -96,7 +91,7 @@ export function PageHeader({
               fontFamily: FONT_DISPLAY,
               fontWeight: 700,
               lineHeight: 1.2,
-              fontSize: phone ? 24 : tablet ? 26 : 28,
+              fontSize: phone ? 22 : tablet ? 23 : 24,
             }}
           >
             {title}
@@ -104,9 +99,9 @@ export function PageHeader({
           {subtitle && (
             <div
               style={{
-                marginTop: 4,
-                fontSize: phone ? 14 : 15,
-                color: "#64748B",
+                marginTop: 2,
+                fontSize: 14,
+                color: "#475569",
               }}
             >
               {subtitle}
@@ -135,77 +130,36 @@ export type RowAction = {
   confirm?: string;
 };
 
-/** One action shows as a small text button; two or more tuck behind "⋯" (rows open on tap). */
+/** A row's actions as visible text buttons (no hidden "⋯" menu); ones with `confirm` ask first. */
 export function RowActions({ actions }: { actions: RowAction[] }) {
   const router = useRouter();
-  const { modal } = App.useApp();
   const visible = actions.filter((a) => !a.hidden);
   if (!visible.length) return null;
-  const run = (a: RowAction) =>
-    a.confirm
-      ? modal.confirm({
-          title: a.confirm,
-          okText: "Yes",
-          okButtonProps: { danger: a.danger },
-          onOk: a.onClick,
-        })
-      : a.href
-        ? router.push(a.href)
-        : a.onClick?.();
-  const stop = (e: React.SyntheticEvent) => e.stopPropagation();
-
-  if (visible.length === 1) {
-    const a = visible[0];
-    const btn = (
-      <Button
-        type="text"
-        danger={a.danger}
-        style={a.danger ? undefined : { color: "#0369A1" }}
-        onClick={a.confirm ? undefined : () => run(a)}
-      >
-        {a.label}
-      </Button>
-    );
-    return (
-      <span onClick={stop}>
-        {a.confirm ? (
-          <Popconfirm
-            title={a.confirm}
-            okText="Yes"
-            okButtonProps={{ danger: a.danger }}
-            onConfirm={a.onClick}
+  const go = (a: RowAction) => (a.href ? router.push(a.href) : a.onClick?.());
+  return (
+    <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-flex", flexWrap: "wrap", justifyContent: "flex-end", gap: 2 }}>
+      {visible.map((a) => {
+        const btn = (
+          <Button
+            key={a.key}
+            type="text"
+            size="small"
+            icon={a.icon}
+            danger={a.danger}
+            style={{ fontWeight: 600, ...(a.danger ? {} : { color: "#0369A1" }) }}
+            onClick={a.confirm ? undefined : () => go(a)}
           >
+            {a.label}
+          </Button>
+        );
+        return a.confirm ? (
+          <Popconfirm key={a.key} title={a.confirm} okText="Yes" okButtonProps={{ danger: a.danger }} onConfirm={() => go(a)}>
             {btn}
           </Popconfirm>
         ) : (
           btn
-        )}
-      </span>
-    );
-  }
-  return (
-    <span onClick={stop}>
-      <Dropdown
-        trigger={["click"]}
-        menu={{
-          items: visible.map((a) => ({
-            key: a.key,
-            label: a.label,
-            icon: a.icon,
-            danger: a.danger,
-          })),
-          onClick: ({ key, domEvent }) => {
-            domEvent.stopPropagation();
-            run(visible.find((a) => a.key === key)!);
-          },
-        }}
-      >
-        <Button
-          type="text"
-          icon={<EllipsisOutlined style={{ fontSize: 18 }} />}
-          aria-label="More actions"
-        />
-      </Dropdown>
+        );
+      })}
     </span>
   );
 }
@@ -232,7 +186,15 @@ export function TabFilter<K extends string>({
             {i.label}
             {i.count !== undefined && (
               <span
-                style={{ marginLeft: 6, color: "#94A3B8", fontWeight: 500 }}
+                style={{
+                  marginLeft: 6,
+                  padding: "1px 8px",
+                  borderRadius: 999,
+                  background: value === i.key ? "#0369A1" : "#E2E8F0",
+                  color: value === i.key ? "#FFFFFF" : "#334155",
+                  fontSize: 13,
+                  fontWeight: 700,
+                }}
               >
                 {i.count}
               </span>
@@ -263,6 +225,7 @@ export function DataTable<T extends object>({
   mobileRow,
   cardTitle,
   cardExtra,
+  fill,
   ...rest
 }: {
   columns: TableColumnsType<T>;
@@ -282,10 +245,11 @@ export function DataTable<T extends object>({
   /** Heading and right-hand extra for the surrounding panel (detail pages). */
   cardTitle?: React.ReactNode;
   cardExtra?: React.ReactNode;
+  /** The page's main list: fills the screen and scrolls its rows instead of the page (tablet/desktop). */
+  fill?: boolean;
 } & Omit<TableProps<T>, "columns" | "dataSource" | "rowKey" | "title">) {
   const router = useRouter();
   const [q, setQ] = useState("");
-  const [searching, setSearching] = useState(false);
   const [shown, setShown] = useState(20); // phone: show 20 at a time
   const { phone, desktop } = useScreen();
   const rows = useMemo(() => {
@@ -308,7 +272,6 @@ export function DataTable<T extends object>({
   const searchBox = (
     <Input
       allowClear
-      autoFocus={!desktop}
       prefix={<SearchOutlined style={{ color: "#94A3B8" }} />}
       placeholder={searchPlaceholder}
       onChange={(e) => setQ(e.target.value)}
@@ -323,27 +286,16 @@ export function DataTable<T extends object>({
           display: "flex",
           alignItems: "center",
           gap: 12,
-          padding: toolbar ? "0 8px 0 16px" : "12px 16px",
+          padding: toolbar ? "0 8px 0 16px" : "8px 12px",
         }}
       >
         <div style={{ flex: 1, minWidth: 0 }}>
           {toolbar ?? (desktop || !search ? null : searchBox)}
         </div>
-        {search &&
-          toolbar &&
-          (desktop ? (
-            searchBox
-          ) : (
-            <Button
-              type="text"
-              icon={<SearchOutlined />}
-              aria-label="Search"
-              onClick={() => setSearching((s) => !s)}
-            />
-          ))}
+        {search && toolbar && desktop && searchBox}
         {search && !toolbar && desktop && searchBox}
       </div>
-      {search && toolbar && !desktop && searching && (
+      {search && toolbar && !desktop && (
         <div style={{ padding: "0 16px 12px" }}>{searchBox}</div>
       )}
     </div>
@@ -352,8 +304,9 @@ export function DataTable<T extends object>({
     <Card
       title={cardTitle}
       extra={cardExtra}
+      className={fill && !phone ? "dt-fill" : undefined}
       styles={{ body: { padding: 0 } }}
-      style={{ marginBottom: cardTitle ? 16 : 0 }}
+      style={{ marginBottom: cardTitle ? 16 : 0, overflow: "hidden" }}
     >
       {toolbarBar}
       {children}
@@ -377,10 +330,10 @@ export function DataTable<T extends object>({
     };
     const generic = (r: T, i: number) => (
       <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
-        <div style={{ fontSize: 15, fontWeight: 500 }}>
+        <div style={{ fontSize: 16, fontWeight: 600 }}>
           {cell(plain[0], r, i)}
         </div>
-        <div style={{ fontSize: 13, color: "#64748B" }}>
+        <div style={{ fontSize: 14, color: "#475569" }}>
           {plain.slice(1).map((c, ci) => (
             <Fragment key={String(c.key ?? c.dataIndex ?? ci)}>
               {ci > 0 && " · "}
@@ -413,13 +366,15 @@ export function DataTable<T extends object>({
                 }
                 style={{
                   display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
                   gap: 8,
                   padding: "14px 8px 14px 16px",
                   borderTop: i ? "1px solid #F1F5F9" : undefined,
                   cursor: open ? "pointer" : undefined,
                 }}
               >
-                <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                   {mobileRow ? mobileRow(r) : generic(r, i)}
                 </div>
                 {hasActions && <RowActions actions={rowActions(r)} />}
@@ -445,7 +400,6 @@ export function DataTable<T extends object>({
           key: "actions",
           title: "",
           align: "right",
-          width: 56,
           render: (_, r) => <RowActions actions={rowActions(r)} />,
         },
       ]
@@ -456,7 +410,9 @@ export function DataTable<T extends object>({
       dataSource={rows}
       rowKey={rowKey}
       size="middle"
-      scroll={{ x: "max-content" }}
+      tableLayout="auto"
+      // A y makes the header stick and the rows scroll; a list page's CSS (.dt-fill) stretches it to the screen.
+      scroll={{ x: "max-content", y: fill ? "100%" : "60vh" }}
       onRow={(r) => {
         const open = openOf(r);
         return open ? { onClick: open, style: { cursor: "pointer" } } : {};
@@ -508,24 +464,43 @@ export const StatusDot = ({
   </span>
 );
 
+/** A job's status as a tinted pill, one colour per step, so it reads at a glance. */
 export const JobStatusDot = ({
   status,
-  size,
+  size = 7,
+  label,
 }: {
   status: JobStatus;
   size?: number;
-}) => (
-  <StatusDot
-    color={JOB_STATUS[status].color}
-    label={JOB_STATUS[status].label}
-    size={size}
-  />
-);
+  /** Replaces the status name (e.g. "Assigned · jobber's turn"). */
+  label?: React.ReactNode;
+}) => {
+  const s = JOB_STATUS[status];
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "2px 10px",
+        borderRadius: 999,
+        background: s.bg,
+        color: s.color,
+        fontSize: 13,
+        fontWeight: 600,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <span style={{ width: size, height: size, borderRadius: "50%", background: s.color, flexShrink: 0 }} />
+      {label ?? s.label}
+    </span>
+  );
+};
 
 const DUE_TONE = {
   overdue: "#B91C1C",
   soon: "#B45309",
-  later: "#64748B",
+  later: "#475569",
 } as const;
 
 /** "Overdue 2 days" red · "Today"/"Tomorrow"/"In 3 days" amber · later grey · done: the plain date. */
@@ -540,7 +515,7 @@ export function Due({
   const d = new Date(at);
   if (done)
     return (
-      <span style={{ color: "#64748B", whiteSpace: "nowrap" }}>
+      <span style={{ color: "#475569", whiteSpace: "nowrap" }}>
         {fmtDate(d)}
       </span>
     );

@@ -1,8 +1,8 @@
 // Self-check for the validation rules that guard money-like data. Run: npm run check
 import assert from "node:assert/strict";
-import { catalogSchema, challanSchema, masterSchema, qcSchema, sumMeters, taskSchema } from "../src/lib/validation";
+import { catalogSchema, challanSchema, estimatePieces, masterSchema, piecesFrom, qcSchema, sumMeters, taskSchema } from "../src/lib/validation";
 import { challanNo, dueLabel } from "../src/lib/format";
-import { canSetStatus, nextStatus } from "../src/lib/jobs";
+import { canSetStatus, nextStatus, piecesDue } from "../src/lib/jobs";
 import { can, effectivePerms } from "../src/lib/permissions";
 
 const line = (lumps: string[]) => ({ designId: "d1", partId: "p1", lumps });
@@ -25,13 +25,25 @@ assert.equal(challanSchema.safeParse(challan(["abc"])).success, false);
 assert.equal(challanSchema.safeParse(challan([])).success, false);
 assert.equal(challanSchema.safeParse(challan(["45.5", "120", "22.25"])).success, true);
 
+// Pieces from fabric: 100 m of shirt at 2 m = 50; a shirt+pant set is limited by the scarcer part.
+assert.equal(piecesFrom(["60", "40"], "2"), 50);
+assert.equal(piecesFrom(["10"], "3"), 3); // rounded down
+assert.equal(piecesFrom(["10"], null), null);
+const per = { shirt: "2", pant: "3" };
+assert.equal(estimatePieces([{ designId: "blue", partId: "shirt", lumps: ["100"] }, { designId: "blue", partId: "pant", lumps: ["90"] }], per), 30);
+assert.equal(
+  estimatePieces([{ designId: "blue", partId: "shirt", lumps: ["100"] }, { designId: "red", partId: "shirt", lumps: ["20"] }], per),
+  60,
+);
+assert.equal(estimatePieces([{ designId: "blue", partId: "dupatta", lumps: ["100"] }], per), null); // no figure for that part
+
 // Exact decimals: float would give 0.30000000000000004.
 assert.equal(sumMeters(["0.1", "0.2"]), "0.30");
 assert.equal(sumMeters(["45.5", "120", "22.25", ""]), "187.75");
 assert.equal(sumMeters(Array(100).fill("99.99")), "9999.00");
 
 // PDF example: S-XL at 50 and XXL-5XL at 200 = 1000 per design.
-const catalog = (pieces: number, big: number) => ({
+const catalog = (pieces: number | null, big: number) => ({
   name: "Sajni",
   volume: "Vol 2",
   code: "",
@@ -45,6 +57,8 @@ const catalog = (pieces: number, big: number) => ({
 });
 assert.equal(catalogSchema.safeParse(catalog(1000, 200)).success, true);
 assert.equal(catalogSchema.safeParse(catalog(1000, 199)).success, false);
+assert.equal(catalogSchema.safeParse(catalog(null, 199)).success, true); // pieces per design is optional
+assert.equal(catalogSchema.safeParse({ ...catalog(null, 0), piecesPerDesign: "" }).data?.piecesPerDesign, null);
 
 // Tasks: optional fields may arrive as undefined from the form; dates are ISO strings.
 const task = (dueAt?: string) => ({ title: "Sample", assignedToUserId: "u1", dueAt });
@@ -74,18 +88,18 @@ assert.equal(
   can(effectivePerms("STAFF", [{ module: "jobs", read: true, write: true, modify: true, delete: false, approve: true }]), "jobs", "approve"),
   true,
 );
-assert.equal(can(effectivePerms("STAFF", []), "challans", "approve"), false); // only Job Work has Approve
+assert.equal(can(effectivePerms("STAFF", []), "catalogs", "approve"), false); // only Job Work has Approve
 
 // Permissions: role defaults, per-user overrides, admin can't be locked out.
 const staff = effectivePerms("STAFF", []);
-assert.equal(can(staff, "challans", "write"), true);
-assert.equal(can(staff, "challans", "delete"), false);
-assert.equal(can(staff, "users"), false);
-const custom = effectivePerms("STAFF", [{ module: "challans", read: true, write: false, modify: false, delete: true, approve: false }]);
-assert.equal(can(custom, "challans", "write"), false);
-assert.equal(can(custom, "challans", "delete"), true);
+assert.equal(can(staff, "catalogs", "write"), true);
+assert.equal(can(staff, "catalogs", "delete"), false);
+assert.equal(can(staff, "masters"), false);
+const custom = effectivePerms("STAFF", [{ module: "catalogs", read: true, write: false, modify: false, delete: true, approve: false }]);
+assert.equal(can(custom, "catalogs", "write"), false);
+assert.equal(can(custom, "catalogs", "delete"), true);
 assert.equal(can(effectivePerms("JOBBER", []), "catalogs"), false);
-assert.equal(can(effectivePerms("ADMIN", [{ module: "users", read: false, write: false, modify: false, delete: false, approve: false }]), "users", "modify"), true);
+assert.equal(can(effectivePerms("ADMIN", [{ module: "masters", read: false, write: false, modify: false, delete: false, approve: false }]), "masters", "modify"), true);
 // Jobbers have no delete action, whatever is saved.
 assert.equal(can(effectivePerms("STAFF", [{ module: "jobbers", read: true, write: true, modify: true, delete: true, approve: true }]), "jobbers", "delete"), false);
 
@@ -111,3 +125,13 @@ assert.deepEqual(masterSchema.parse({ name: "  Kurti " }), { name: "Kurti", sort
 assert.equal(masterSchema.safeParse({ name: "   " }).success, false);
 assert.equal(masterSchema.safeParse({ name: "x".repeat(41) }).success, false);
 console.log("check: masters passed");
+
+// QC after rework: only the pieces that went back are due, not the whole job again.
+assert.equal(piecesDue(100, null), 100); // first QC
+assert.equal(piecesDue(100, { result: "REWORK", issues: [{ qty: 10 }] }), 10); // 90 accepted, 10 sent back
+assert.equal(piecesDue(100, { result: "REWORK", issues: [{ qty: 10 }, { qty: 5 }] }), 15);
+assert.equal(piecesDue(100, { result: "REWORK", issues: [{ qty: null }] }), 100); // rework named no quantity
+assert.equal(piecesDue(100, { result: "REWORK", issues: [{ qty: 80 }, { qty: 40 }] }), 100); // never more than sent
+assert.equal(piecesDue(100, { result: "ISSUES_ACCEPTED", issues: [{ qty: 10 }] }), 100);
+assert.equal(piecesDue(null, { result: "REWORK", issues: [{ qty: 10 }] }), null);
+console.log("check: qc rework pieces passed");

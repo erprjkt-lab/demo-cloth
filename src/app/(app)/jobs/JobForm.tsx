@@ -4,64 +4,75 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { DeleteOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Col, DatePicker, Form, Input, Row, Select, Space, Typography } from "antd";
+import { Alert, Button, Card, Col, DatePicker, Form, Input, InputNumber, Row, Select, Space, Typography } from "antd";
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
 import { today } from "@/lib/format";
-import { MAX_LUMPS_PER_LINE, sumMeters } from "@/lib/validation";
-import { createChallan } from "./actions";
+import { estimatePieces, MAX_LUMPS_PER_LINE, piecesFrom, sumMeters } from "@/lib/validation";
+import { approveJob, createJob } from "./actions";
 
-type Catalog = { id: string; name: string; volume: string | null; fabric: string | null; designs: { id: string; colourName: string }[] };
-type Job = { id: string; label: string; jobberId: string; catalogId: string | null };
+type Catalog = {
+  id: string;
+  name: string;
+  volume: string | null;
+  fabric: string | null;
+  designs: { id: string; colourName: string }[];
+  /** Meters one piece takes, by part id. */
+  perPiece: Record<string, string>;
+};
 type Line = { key: number; designId?: string; partId?: string; lumps: string[] };
 
-export function ChallanForm({
+/** New job: the job itself plus the fabric that goes with it (catalogue, colour/part lines, lumps). */
+export function JobForm({
   jobbers,
   catalogs,
-  jobs,
   parts,
-  initialJobId,
+  canApprove,
 }: {
   jobbers: { id: string; name: string }[];
   /** Garment parts from Masters (Top, Pant, …). */
   parts: MasterOption[];
   catalogs: Catalog[];
-  jobs: Job[];
-  initialJobId?: string;
+  canApprove: boolean;
 }) {
   const router = useRouter();
-  const startJob = jobs.find((j) => j.id === initialJobId);
   const nextKey = useRef(1);
   const newLine = (): Line => ({ key: nextKey.current++, partId: parts.find((p) => p.isActive)?.id, lumps: [""] });
 
   const [date, setDate] = useState(today);
-  const [jobberId, setJobberId] = useState<string | undefined>(startJob?.jobberId);
-  const [jobWorkId, setJobWorkId] = useState<string | undefined>(startJob?.id);
-  const [catalogId, setCatalogId] = useState<string | undefined>(startJob?.catalogId ?? undefined);
-  const [fabricDetail, setFabricDetail] = useState(catalogs.find((c) => c.id === startJob?.catalogId)?.fabric ?? "");
-  const [remarks, setRemarks] = useState("");
+  const [title, setTitle] = useState("");
+  const [jobberId, setJobberId] = useState<string>();
+  const [catalogId, setCatalogId] = useState<string>();
+  const [fabricDetail, setFabricDetail] = useState("");
+  const [pieces, setPieces] = useState<number | null>(null);
+  const [dueDate, setDueDate] = useState<string | null>(null);
+  const [notes, setNotes] = useState("");
   const [photo, setPhoto] = useState<Photo>(null);
   const [lines, setLines] = useState<Line[]>(() => [newLine()]);
   const [focus, setFocus] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
+  const [mode, setMode] = useState<"draft" | "approve">("draft");
 
   const catalog = catalogs.find((c) => c.id === catalogId);
   const { phone } = useScreen();
   const grandTotal = sumMeters(lines.flatMap((l) => l.lumps));
+  const estimate = catalog ? estimatePieces(lines, catalog.perPiece) : null;
+  // A part with the fabric one piece takes in this catalogue, e.g. "Kurta (2.5m / piece)", so meters can be worked out.
+  const partLabel = (id?: string) => {
+    const p = parts.find((x) => x.id === id);
+    const m = p && Number(catalog?.perPiece[p.id]);
+    return p && (m ? `${p.name} (${m}m / piece)` : p.name);
+  };
+  const partOptions = parts.map((p) => ({ ...p, name: partLabel(p.id)! }));
+  const linePieces = (l: Line) => (l.partId ? piecesFrom(l.lumps, catalog?.perPiece[l.partId]) : null);
 
   function pickCatalog(id?: string) {
     const prev = catalog?.fabric ?? "";
     setCatalogId(id);
     if (!fabricDetail || fabricDetail === prev) setFabricDetail(catalogs.find((c) => c.id === id)?.fabric ?? "");
     setLines((ls) => ls.map((l) => ({ ...l, designId: undefined })));
-  }
-
-  function pickJob(id?: string) {
-    setJobWorkId(id);
-    const job = jobs.find((j) => j.id === id);
-    if (job?.catalogId && job.catalogId !== catalogId) pickCatalog(job.catalogId);
   }
 
   const updateLine = (key: number, patch: Partial<Line>) =>
@@ -73,33 +84,53 @@ export function ChallanForm({
     setFocus(`${l.key}:${l.lumps.length}`);
   }
 
-  function submit() {
+  function submit(m: "draft" | "approve") {
     setError("");
+    setMode(m);
     start(async () => {
-      const res = await createChallan({
+      const res = await createJob({
+        title,
+        pieces,
+        dueDate,
+        notes,
         date,
         jobberId,
         catalogId,
-        jobWorkId,
         fabricDetail,
-        remarks,
         designPhotoUrl: photo?.url ?? null,
         designPhotoId: photo?.publicId ?? null,
         // Blank lump boxes are ignored; the server recomputes everything anyway.
         lines: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: l.lumps.filter((m) => m.trim()) })),
       });
-      if (res?.error) setError(res.error);
+      if (res.error) return setError(res.error);
+      // Saved as a draft either way; approving is its own step so a failed approval keeps the draft.
+      const approved = m === "approve" ? await approveJob(res.id!) : {};
+      if (approved.error) return setError(`Saved as a draft, but not approved: ${approved.error}`);
+      router.push(`/jobs?view=${res.id}`);
     });
   }
 
   return (
     <>
-      <PageHeader title="New challan" subtitle="Fabric given to a jobber" breadcrumbs={[{ label: "Challans", href: "/challans" }, { label: "New challan" }]} />
+      <PageHeader
+        title="New job"
+        subtitle={
+          canApprove
+            ? "Work and fabric given to a jobber. A draft stays with the office; approve it to assign the jobber."
+            : "Work and fabric given to a jobber. Saved as a draft; an admin approves it before it reaches the jobber."
+        }
+        breadcrumbs={[{ label: "Job Work", href: "/jobs" }, { label: "New job" }]}
+      />
 
       <Card style={{ marginBottom: 16 }}>
         <Form layout="vertical">
           <Row gutter={12}>
-            <Col xs={24} md={6}>
+            <Col xs={24} md={12}>
+              <Form.Item label="Job title" required>
+                <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Sajni Vol 2 · Green tops" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} md={6}>
               <Form.Item label="Date" required>
                 <DatePicker
                   inputReadOnly
@@ -111,32 +142,26 @@ export function ChallanForm({
                 />
               </Form.Item>
             </Col>
-            <Col xs={24} md={9}>
+            <Col xs={12} md={6}>
+              <Form.Item label="Due date">
+                <DatePicker
+                  inputReadOnly
+                  style={{ width: "100%" }}
+                  format="DD MMM YYYY"
+                  value={dueDate ? dayjs(dueDate) : null}
+                  onChange={(d) => setDueDate(d ? d.format("YYYY-MM-DD") : null)}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={12}>
               <Form.Item label="Jobber" required>
                 <Select
                   showSearch
                   optionFilterProp="label"
                   placeholder="Select jobber"
                   value={jobberId}
-                  onChange={(id) => {
-                    setJobberId(id);
-                    if (jobs.find((j) => j.id === jobWorkId)?.jobberId !== id) setJobWorkId(undefined);
-                  }}
+                  onChange={setJobberId}
                   options={jobbers.map((j) => ({ value: j.id, label: j.name }))}
-                />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={9}>
-              <Form.Item label="Job Work" tooltip="Link this fabric to a job so the jobber's job shows it">
-                <Select
-                  allowClear
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder={jobberId ? "Select job (optional)" : "Pick a jobber first"}
-                  disabled={!jobberId}
-                  value={jobWorkId}
-                  onChange={pickJob}
-                  options={jobs.filter((j) => j.jobberId === jobberId).map((j) => ({ value: j.id, label: j.label }))}
                 />
               </Form.Item>
             </Col>
@@ -152,7 +177,26 @@ export function ChallanForm({
                 />
               </Form.Item>
             </Col>
-            <Col xs={24} md={12}>
+            <Col xs={24} md={6}>
+              <Form.Item
+                label="Pieces"
+                extra={
+                  estimate !== null && (
+                    <span>
+                      Estimated from fabric: {estimate.toLocaleString("en-IN")}
+                      {pieces !== estimate && (
+                        <Button type="link" size="small" style={{ paddingInline: 4, height: "auto" }} onClick={() => setPieces(estimate)}>
+                          Use
+                        </Button>
+                      )}
+                    </span>
+                  )
+                }
+              >
+                <InputNumber min={1} style={{ width: "100%" }} placeholder="e.g. 1000" inputMode="numeric" value={pieces} onChange={setPieces} />
+              </Form.Item>
+            </Col>
+            <Col xs={24} md={18}>
               <Form.Item label="Fabric detail">
                 <Input value={fabricDetail} onChange={(e) => setFabricDetail(e.target.value)} />
               </Form.Item>
@@ -165,12 +209,13 @@ export function ChallanForm({
         <Card
           key={l.key}
           size="small"
-          title={[catalog?.designs.find((d) => d.id === l.designId)?.colourName ?? `Line ${li + 1}`, parts.find((p) => p.id === l.partId)?.name].filter(Boolean).join(" · ")}
+          title={[catalog?.designs.find((d) => d.id === l.designId)?.colourName ?? `Line ${li + 1}`, partLabel(l.partId)].filter(Boolean).join(" · ")}
           style={{ marginBottom: 16 }}
           extra={
             <Space>
               <Typography.Text type="secondary">
                 {l.lumps.filter((m) => m.trim()).length} lumps · <Ledger>{sumMeters(l.lumps)} m</Ledger>
+                {linePieces(l) !== null && <> · ≈ {linePieces(l)!.toLocaleString("en-IN")} pcs</>}
               </Typography.Text>
               {lines.length > 1 && (
                 <Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => setLines(lines.filter((x) => x.key !== l.key))} />
@@ -190,7 +235,7 @@ export function ChallanForm({
               />
             </Col>
             <Col xs={24} md={12}>
-              <MasterPicker options={parts} value={l.partId} onChange={(partId) => updateLine(l.key, { partId })} />
+              <MasterPicker options={partOptions} value={l.partId} onChange={(partId) => updateLine(l.key, { partId })} />
             </Col>
           </Row>
 
@@ -239,7 +284,7 @@ export function ChallanForm({
             <PhotoInput value={photo} onChange={setPhoto} />
           </Form.Item>
           <Form.Item label="Remarks" style={{ marginBottom: 0 }}>
-            <Input.TextArea rows={2} value={remarks} onChange={(e) => setRemarks(e.target.value)} />
+            <Input.TextArea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Form.Item>
         </Form>
       </Card>
@@ -262,7 +307,10 @@ export function ChallanForm({
         }}
       >
         <div style={{ flex: 1, display: "flex", flexDirection: "column" }}>
-          <span style={{ fontSize: 13, color: "#64748B" }}>Total · {lines.reduce((n, l) => n + l.lumps.filter((m) => m.trim()).length, 0)} lumps</span>
+          <span style={{ fontSize: 14, color: "#475569" }}>
+            Total · {lines.reduce((n, l) => n + l.lumps.filter((m) => m.trim()).length, 0)} lumps
+            {estimate !== null && ` · ≈ ${estimate.toLocaleString("en-IN")} pcs`}
+          </span>
           <span style={{ fontSize: 20 }}>
             <Ledger>{grandTotal} m</Ledger>
           </span>
@@ -272,9 +320,26 @@ export function ChallanForm({
             Cancel
           </Button>
         )}
-        <Button type="primary" loading={pending} onClick={submit} style={{ height: 48, paddingInline: 24, fontSize: 15 }}>
-          Save challan
+        <Button
+          type={canApprove ? "default" : "primary"}
+          loading={pending && mode === "draft"}
+          disabled={pending}
+          onClick={() => submit("draft")}
+          style={{ height: 48, paddingInline: phone ? 14 : 20, fontSize: 15 }}
+        >
+          Save as draft
         </Button>
+        {canApprove && (
+          <Button
+            type="primary"
+            loading={pending && mode === "approve"}
+            disabled={pending}
+            onClick={() => submit("approve")}
+            style={{ height: 48, paddingInline: phone ? 14 : 24, fontSize: 15 }}
+          >
+            Save & approve
+          </Button>
+        )}
       </div>
     </>
   );

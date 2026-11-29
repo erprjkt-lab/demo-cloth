@@ -5,7 +5,7 @@ const db = new PrismaClient();
 
 // Starting master lists; admins change them later on the Masters page.
 const MASTERS = {
-  PART: ["Top", "Pant", "Dupatta"],
+  PART: ["Top", "T-shirt", "Pant", "Kurta", "Kurti", "Dupatta", "Dress", "Pyjama"],
   CATALOG_TYPE: ["Single", "2 pcs", "3 pcs"],
 } as const;
 

@@ -3,15 +3,15 @@
 import { useState } from "react";
 import Link from "next/link";
 import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutlined } from "@ant-design/icons";
-import { Avatar, Button, Tag } from "antd";
+import { Button, Image, Popover, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, Ledger, PageHeader, useRun } from "@/components/ui";
+import { DataTable, PageHeader, useRun } from "@/components/ui";
 import { fmtDate, thumb } from "@/lib/format";
 import type { MasterOption } from "@/lib/masters";
 import { deleteCatalog } from "./actions";
 import { CatalogDrawer, type CatalogInput } from "./CatalogDrawer";
 
-type Row = CatalogInput & { designCount: number; totalPieces: number; updatedAt: Date };
+type Row = CatalogInput & { designCount: number; totalPieces: number | null; updatedAt: Date };
 
 export function CatalogsClient({
   rows,
@@ -19,9 +19,11 @@ export function CatalogsClient({
   canModify,
   canDelete,
   types,
+  parts,
 }: {
   rows: Row[];
   types: MasterOption[];
+  parts: MasterOption[];
   canWrite: boolean;
   canModify: boolean;
   canDelete: boolean;
@@ -31,22 +33,42 @@ export function CatalogsClient({
 
   const columns: TableColumnsType<Row> = [
     {
+      title: "Image",
+      key: "image",
+      width: 72,
+      // Hover shows it bigger; a click (or tap on a phone) opens it full screen, without opening the catalogue.
+      render: (_, r) =>
+        r.photo ? (
+          <Popover
+            placement="right"
+            mouseEnterDelay={0.2}
+            styles={{ container: { padding: 6 } }}
+            // eslint-disable-next-line @next/next/no-img-element -- already a sized thumbnail
+            content={<img src={thumb(r.photo.url, 640)} alt={r.name} style={{ display: "block", width: 280, maxHeight: 360, objectFit: "contain", borderRadius: 6 }} />}
+          >
+            <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-block", cursor: "zoom-in" }}>
+              <Image src={thumb(r.photo.url, 160)} preview={{ src: r.photo.url }} width={44} height={44} style={{ objectFit: "cover", borderRadius: 8 }} alt={r.name} />
+            </span>
+          </Popover>
+        ) : (
+          <Tooltip title="No photo yet. Add one with Edit.">
+            <span style={{ width: 44, height: 44, borderRadius: 8, background: "#F1F5F9", border: "1px dashed #CBD5E1", display: "grid", placeItems: "center", alignContent: "center", color: "#94A3B8", fontSize: 16 }}>
+              <PictureOutlined />
+            </span>
+          </Tooltip>
+        ),
+    },
+    {
       title: "Catalogue",
       dataIndex: "name",
       render: (_, r) => (
-        <Link href={`/catalogs/${r.id}`} style={{ display: "flex", alignItems: "center", gap: 10 }}>
-          <Avatar shape="square" size={36} src={r.photo ? thumb(r.photo.url, 80) : undefined} icon={<PictureOutlined />} />
-          <span>
-            {r.name} {r.volume}
-          </span>
+        <Link href={`/catalogs/${r.id}`} style={{ fontWeight: 600 }}>
+          {r.name} {r.volume}
         </Link>
       ),
     },
-    { title: "Code", dataIndex: "code", responsive: ["lg"], render: (v) => v ?? "—" },
     { title: "Type", dataIndex: "typeName", render: (t: string) => <Tag>{t}</Tag> },
     { title: "Designs", dataIndex: "designCount", align: "right" },
-    { title: "Pcs / design", dataIndex: "piecesPerDesign", align: "right", responsive: ["md"], render: (n) => <Ledger>{n.toLocaleString("en-IN")}</Ledger> },
-    { title: "Total pcs", dataIndex: "totalPieces", align: "right", render: (n) => <Ledger>{n.toLocaleString("en-IN")}</Ledger> },
     { title: "Fabric", dataIndex: "fabric", responsive: ["xl"], render: (v) => v ?? "—" },
     { title: "Updated", dataIndex: "updatedAt", responsive: ["lg"], render: (d) => fmtDate(new Date(d)) },
   ];
@@ -66,9 +88,23 @@ export function CatalogsClient({
         }
       />
       <DataTable<Row>
+        fill
         columns={columns}
         data={rows}
         totalLabel="catalogues"
+        mobileRow={(r) => (
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            {columns[0].render!(null, r, 0) as React.ReactNode}
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: 16, fontWeight: 600 }}>
+                {r.name} {r.volume}
+              </div>
+              <div style={{ fontSize: 14, color: "#475569" }}>
+                {r.typeName} · {r.designCount} designs
+              </div>
+            </div>
+          </div>
+        )}
         search={(r) => `${r.name} ${r.volume ?? ""} ${r.code ?? ""} ${r.fabric ?? ""}`}
         searchPlaceholder="Search name, volume, code"
         actions={(r) => [
@@ -85,7 +121,7 @@ export function CatalogsClient({
           },
         ]}
       />
-      <CatalogDrawer catalog={editing} types={types} onClose={() => setEditing(undefined)} />
+      <CatalogDrawer catalog={editing} types={types} parts={parts} onClose={() => setEditing(undefined)} />
     </>
   );
 }

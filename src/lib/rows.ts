@@ -4,11 +4,11 @@ import { challanNo } from "./format";
 import { jobNo } from "./jobs";
 import { sumMeters } from "./validation";
 
-// Challans as plain rows for the client tables (Prisma Decimal can't cross to the browser).
+// Fabric sent (stored as challans behind each job) as plain rows for the client tables (Prisma Decimal can't cross to the browser).
 export const challanRowInclude = {
   jobber: { select: { name: true } },
   catalog: { select: { name: true, volume: true } },
-  jobWork: { select: { id: true, no: true } },
+  jobWork: { select: { id: true, no: true, title: true } },
   createdBy: { select: { name: true } },
   lines: { select: { designId: true, partId: true, lumps: { select: { meters: true } } } },
 } satisfies Prisma.ChallanInclude;
@@ -25,7 +25,8 @@ export function toChallanRow(c: ChallanWithRows) {
     jobber: c.jobber.name,
     catalogId: c.catalogId,
     catalog: `${c.catalog.name} ${c.catalog.volume ?? ""}`.trim(),
-    job: c.jobWork ? jobNo(c.jobWork.no) : null,
+    jobId: c.jobWorkId,
+    job: c.jobWork ? `${jobNo(c.jobWork.no)} · ${c.jobWork.title}` : null,
     lines: c.lines.length,
     lumps: meters.length,
     meters: sumMeters(meters),

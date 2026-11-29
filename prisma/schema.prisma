@@ -126,8 +126,8 @@ model Catalog {
   typeId          String
   type            MasterItem @relation(fields: [typeId], references: [id])
   designCount     Int
-  piecesPerDesign Int
-  totalPieces     Int
+  piecesPerDesign Int?
+  totalPieces     Int?
   photoUrl        String?
   photoPublicId   String?
   deletedAt       DateTime?
@@ -135,6 +135,7 @@ model Catalog {
   updatedAt       DateTime   @updatedAt
 
   sizes    CatalogSize[]
+  perPiece CatalogPart[]
   designs  Design[]
   challans Challan[]
   jobs     JobWork[]
@@ -150,6 +151,18 @@ model CatalogSize {
   qty       Int
 
   @@unique([catalogId, size])
+}
+
+/// Fabric one piece of a part takes in this catalogue (Shirt 2 m, Pant 3 m), for estimating pieces from meters.
+model CatalogPart {
+  id        String     @id @default(cuid())
+  catalogId String
+  catalog   Catalog    @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+  partId    String
+  part      MasterItem @relation(fields: [partId], references: [id])
+  meters    Decimal    @db.Decimal(10, 2)
+
+  @@unique([catalogId, partId])
 }
 
 model Design {
@@ -219,6 +232,7 @@ model MasterItem {
 
   challanLines ChallanLine[]
   catalogs     Catalog[]
+  catalogParts CatalogPart[]
 
   @@unique([kind, name])
 }

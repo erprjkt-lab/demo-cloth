@@ -15,12 +15,10 @@ type Role = "ADMIN" | "STAFF" | "JOBBER";
 export const MODULES = [
   { key: "dashboard", label: "Dashboard", actions: ["read"] },
   { key: "jobs", label: "Job Work", actions: ["read", "write", "modify", "delete", "approve"] },
-  { key: "challans", label: "Challans", actions: ["read", "write", "modify", "delete"] },
   { key: "catalogs", label: "Catalogues", actions: ["read", "write", "modify", "delete"] },
   { key: "jobbers", label: "Jobbers", actions: ["read", "write", "modify"] },
   { key: "transfers", label: "Job Transfer", actions: ["read", "write"] },
   { key: "tasks", label: "Tasks", actions: ["read", "write", "modify"] },
-  { key: "users", label: "Users", actions: ["read", "write", "modify"] },
   { key: "masters", label: "Masters", actions: ["read", "write", "modify"] },
   { key: "permissions", label: "Permissions", actions: ["read", "modify"] },
 ] as const satisfies readonly { key: string; label: string; actions: readonly Action[] }[];
@@ -39,7 +37,6 @@ export const ROLE_DEFAULTS: Record<Role, PermMap> = {
   STAFF: {
     dashboard: ["read"],
     jobs: ["read", "write", "modify"],
-    challans: ["read", "write", "modify"],
     catalogs: ["read", "write", "modify"],
     jobbers: ["read", "write", "modify"],
     transfers: ["read", "write"],
@@ -47,7 +44,6 @@ export const ROLE_DEFAULTS: Record<Role, PermMap> = {
   },
   JOBBER: {
     jobs: ["read", "modify"],
-    challans: ["read"],
     tasks: ["read", "modify"],
   },
 };
