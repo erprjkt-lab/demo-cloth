@@ -8,11 +8,11 @@ import { ChallanTable } from "@/components/ChallanTable";
 import { thumb } from "@/lib/format";
 import type { ChallanRow } from "@/lib/rows";
 import type { MasterOption } from "@/lib/masters";
-import { SIZE_LABEL, SIZES } from "@/lib/validation";
+import { SIZE_LABEL, SIZES, type HoldingCell } from "@/lib/validation";
 import { CatalogDrawer, type CatalogInput } from "../CatalogDrawer";
 
 /** Meters per part, keyed by part id. */
-type Holding = { key: string; design: string; jobber: string; total: string } & Record<string, string | null>;
+type Holding = { key: string; design: string; jobbers: string; cells: Record<string, HoldingCell>; total: string };
 
 export function CatalogDetail({
   catalog: c,
@@ -127,24 +127,26 @@ export function CatalogDetail({
                   pagination={false}
                   data={holdings}
                   totalLabel="rows"
-                  search={(h) => `${h.design} ${h.jobber}`}
+                  search={(h) => `${h.design} ${h.jobbers}`}
                   searchPlaceholder="Search design or jobber"
                   locale={{ emptyText: "No fabric given out for this catalogue yet" }}
                   columns={[
                     { title: "Design", dataIndex: "design" },
-                    // Meters with who holds them: "388.00 (Apex apperql)".
+                    // Meters with who holds them: "388.00 (Apex apperql)"; one design row can name several jobbers.
                     ...parts.map((p) => ({
                       title: `${p.name} (m)`,
-                      dataIndex: p.id,
+                      key: p.id,
                       align: "right" as const,
-                      render: (m: string | null, h: Holding) =>
-                        m ? (
+                      render: (_: unknown, h: Holding) => {
+                        const c = h.cells[p.id];
+                        return c ? (
                           <span style={{ whiteSpace: "nowrap" }}>
-                            <Ledger>{m}</Ledger> <span style={{ color: "#475569" }}>({h.jobber})</span>
+                            <Ledger>{c.m}</Ledger> <span style={{ color: "#475569" }}>({c.jobber})</span>
                           </span>
                         ) : (
                           "—"
-                        ),
+                        );
+                      },
                     })),
                     { title: "Total (m)", dataIndex: "total", align: "right", render: (m) => <b><Ledger>{m}</Ledger></b> },
                   ]}

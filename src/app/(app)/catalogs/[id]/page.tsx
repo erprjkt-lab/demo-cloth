@@ -4,7 +4,7 @@ import { requirePerm } from "@/lib/auth";
 import { can } from "@/lib/permissions";
 import { challanRowInclude, toChallanRow } from "@/lib/rows";
 import { getMasters } from "@/lib/masters";
-import { sumMeters } from "@/lib/validation";
+import { groupHoldings, sumMeters } from "@/lib/validation";
 import { CatalogDetail } from "./CatalogDetail";
 
 export default async function CatalogPage({ params }: { params: Promise<{ id: string }> }) {
@@ -27,13 +27,13 @@ export default async function CatalogPage({ params }: { params: Promise<{ id: st
   if (!c) notFound();
 
   // Who holds what: one row per design × jobber, meters per part (keyed by part id).
-  const holdings = new Map<string, { key: string; design: string; jobber: string; meters: Record<string, string[]> }>();
+  const holdings = new Map<string, { designId: string; design: string; jobber: string; meters: Record<string, string[]> }>();
   const byJobber = new Map<string, string[]>();
   for (const ch of c.challans) {
     for (const l of ch.lines) {
       const design = c.designs.find((d) => d.id === l.designId)?.colourName ?? "?";
       const key = `${l.designId}:${ch.jobberId}`;
-      const row = holdings.get(key) ?? { key, design, jobber: ch.jobber.name, meters: {} };
+      const row = holdings.get(key) ?? { designId: l.designId, design, jobber: ch.jobber.name, meters: {} };
       const meters = l.lumps.map((x) => x.meters.toString());
       (row.meters[l.partId] ??= []).push(...meters);
       holdings.set(key, row);
@@ -65,15 +65,7 @@ export default async function CatalogPage({ params }: { params: Promise<{ id: st
       types={types}
       allParts={allParts}
       parts={parts.map((p) => ({ id: p.id, name: p.name }))}
-      holdings={[...holdings.values()]
-        .sort((a, b) => a.design.localeCompare(b.design) || a.jobber.localeCompare(b.jobber))
-        .map((h) => ({
-          key: h.key,
-          design: h.design,
-          jobber: h.jobber,
-          ...Object.fromEntries(parts.map((p) => [p.id, h.meters[p.id] ? sumMeters(h.meters[p.id]) : null])),
-          total: sumMeters(Object.values(h.meters).flat()),
-        }))}
+      holdings={groupHoldings([...holdings.values()])}
       jobbers={[...byJobber].map(([jobber, m]) => ({ jobber, meters: sumMeters(m) }))}
       challans={c.challans.map(toChallanRow)}
     />

@@ -2,18 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutlined } from "@ant-design/icons";
+import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import { Button, Image, Popover, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, PageHeader, useRun } from "@/components/ui";
+import { DataTable, PageHeader, useNewFromLink, useRun } from "@/components/ui";
 import { fmtDate, thumb } from "@/lib/format";
 import type { MasterOption } from "@/lib/masters";
-import { deleteCatalog } from "./actions";
+import { deleteCatalog, setCatalogDispatched } from "./actions";
 import { CatalogDrawer, type CatalogInput } from "./CatalogDrawer";
 
-type Row = CatalogInput & { designCount: number; totalPieces: number | null; updatedAt: Date };
+type Row = CatalogInput & { designCount: number; totalPieces: number | null; updatedAt: Date; dispatchedAt: Date | null };
 
 export function CatalogsClient({
+  dispatched,
   rows,
   canWrite,
   canModify,
@@ -21,6 +22,8 @@ export function CatalogsClient({
   types,
   parts,
 }: {
+  /** The Dispatched page: dispatch date column, "Move back" instead of "Dispatch", no New button. */
+  dispatched: boolean;
   rows: Row[];
   types: MasterOption[];
   parts: MasterOption[];
@@ -30,6 +33,7 @@ export function CatalogsClient({
 }) {
   const run = useRun();
   const [editing, setEditing] = useState<CatalogInput | null | undefined>(undefined);
+  const closedNew = useNewFromLink(() => canWrite && setEditing(null));
 
   const columns: TableColumnsType<Row> = [
     {
@@ -70,17 +74,20 @@ export function CatalogsClient({
     { title: "Type", dataIndex: "typeName", render: (t: string) => <Tag>{t}</Tag> },
     { title: "Designs", dataIndex: "designCount", align: "right" },
     { title: "Fabric", dataIndex: "fabric", responsive: ["xl"], render: (v) => v ?? "—" },
-    { title: "Updated", dataIndex: "updatedAt", responsive: ["lg"], render: (d) => fmtDate(new Date(d)) },
+    dispatched
+      ? { title: "Dispatched", dataIndex: "dispatchedAt", responsive: ["lg"], render: (d) => fmtDate(new Date(d)) }
+      : { title: "Updated", dataIndex: "updatedAt", responsive: ["lg"], render: (d) => fmtDate(new Date(d)) },
   ];
 
   return (
     <>
       <PageHeader
-        title="Catalogues"
-        subtitle="Designs, size ratios and pieces — newest first"
+        title={dispatched ? "Dispatched" : "Catalogues"}
+        subtitle={dispatched ? "Finished catalogues that have been sent out — latest first" : "Designs, size ratios and pieces — newest first"}
         breadcrumbs={[{ label: "Home", href: "/" }, { label: "Catalogues" }]}
         actions={
-          canWrite && (
+          canWrite &&
+          !dispatched && (
             <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing(null)}>
               New Catalogue
             </Button>
@@ -109,6 +116,22 @@ export function CatalogsClient({
         searchPlaceholder="Search name, volume, code"
         actions={(r) => [
           { key: "view", label: "View", icon: <EyeOutlined />, href: `/catalogs/${r.id}` },
+          {
+            key: "dispatch",
+            label: "Dispatch",
+            icon: <SendOutlined />,
+            hidden: !canModify || dispatched,
+            confirm: `Dispatch ${[r.name, r.volume].filter(Boolean).join(" ")}? It moves to Dispatched and can't be picked for new jobs.`,
+            onClick: () => run(setCatalogDispatched(r.id, true), "Catalogue dispatched"),
+          },
+          {
+            key: "undispatch",
+            label: "Move back",
+            icon: <RollbackOutlined />,
+            hidden: !canModify || !dispatched,
+            confirm: `Move ${r.name} back to Catalogues?`,
+            onClick: () => run(setCatalogDispatched(r.id, false), "Moved back to Catalogues"),
+          },
           { key: "edit", label: "Edit", icon: <EditOutlined />, hidden: !canModify, onClick: () => setEditing(r) },
           {
             key: "delete",
@@ -121,7 +144,15 @@ export function CatalogsClient({
           },
         ]}
       />
-      <CatalogDrawer catalog={editing} types={types} parts={parts} onClose={() => setEditing(undefined)} />
+      <CatalogDrawer
+        catalog={editing}
+        types={types}
+        parts={parts}
+        onClose={() => {
+          setEditing(undefined);
+          closedNew();
+        }}
+      />
     </>
   );
 }

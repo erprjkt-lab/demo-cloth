@@ -4,10 +4,11 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
-import { CloseOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
+import { CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
 import { Alert, App, Button, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
+import { downloadChallan } from "@/lib/download";
 import { fmtDate, fmtDateTime, thumb } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
 import {
@@ -202,11 +203,11 @@ export function JobsClient({
 
   const jobCell = (r: JobRow) => (
     <div style={{ minWidth: 160, maxWidth: 320 }}>
-      <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.title}>
-        {r.title}
-      </div>
-      <div style={{ fontSize: 13, color: "#475569", marginTop: 2 }}>
+      <div style={{ fontWeight: 600 }}>
         <Ledger>{jobNo(r.no)}</Ledger>
+      </div>
+      <div style={{ fontSize: 13, color: "#475569", marginTop: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={r.catalog ?? undefined}>
+        {r.catalog ?? "—"}
         {!office && r.pieces ? ` · ${n(r.pieces)} pcs` : ""}
       </div>
     </div>
@@ -248,9 +249,11 @@ export function JobsClient({
     <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 3, minWidth: 0 }}>
-          <span style={{ fontSize: office ? 15 : 16, fontWeight: 500 }}>{r.title}</span>
+          <span style={{ fontSize: office ? 15 : 16, fontWeight: 600 }}>
+            <Ledger>{jobNo(r.no)}</Ledger>
+          </span>
           <span style={muted}>
-            <Ledger>{jobNo(r.no)}</Ledger> · {office ? r.jobber : r.pieces ? `${n(r.pieces)} pcs` : "—"}
+            {[r.catalog, office ? r.jobber : r.pieces ? `${n(r.pieces)} pcs` : null].filter(Boolean).join(" · ") || "—"}
           </span>
           <span style={{ fontSize: 14 }}>
             <JobStatusDot status={r.status} size={7} />
@@ -331,9 +334,6 @@ export function JobsClient({
           </p>
         )}
         <Form form={form} layout="vertical" requiredMark="optional">
-          <Form.Item name="title" label="Job title" rules={[{ required: true, message: "Enter what has to be done" }]}>
-            <Input placeholder="e.g. Sajni Vol 2 · Green tops" />
-          </Form.Item>
           <Form.Item
             name="jobberId"
             label="Jobber"
@@ -419,7 +419,7 @@ function JobViewDrawer({
 }) {
   const run = useRun();
   const router = useRouter();
-  const { modal } = App.useApp();
+  const { modal, message } = App.useApp();
   const { phone } = useScreen();
   const office = role !== "JOBBER";
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -459,6 +459,13 @@ function JobViewDrawer({
   const more = job
     ? [
         office && canModify && { key: "edit", label: "Edit", icon: <EditOutlined />, onClick: onEdit },
+        office &&
+          job.status !== "DRAFT" && {
+            key: "challan",
+            label: "Download challan",
+            icon: <DownloadOutlined />,
+            onClick: () => downloadChallan(job.id).catch((e: Error) => message.error(e.message)),
+          },
         canTransfer && TRANSFERABLE.includes(job.status) && { key: "transfer", label: "Transfer to another jobber", icon: <SwapOutlined />, href: `/transfers?job=${job.id}` },
         // Corrections only after approval; a draft leaves Draft only by being approved.
         office && canModify && job.status !== "DRAFT" && { key: "status", label: "Change status", icon: <HistoryOutlined />, onClick: () => setChanging(true) },
@@ -530,10 +537,10 @@ function JobViewDrawer({
         <>
           <div style={{ padding: `${phone ? 20 : 24}px 12px 18px ${pad}px`, display: "flex", alignItems: "flex-start", gap: 12, borderBottom: "1px solid #EEF2F6" }}>
             <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 6 }}>
-              <Ledger>
-                <span style={muted}>{jobNo(job.no)}</span>
-              </Ledger>
-              <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>{job.title}</h2>
+              <h2 style={{ margin: 0, fontFamily: FONT_DISPLAY, fontSize: 24, fontWeight: 700, lineHeight: 1.2 }}>
+                <Ledger>{jobNo(job.no)}</Ledger>
+              </h2>
+              <span style={muted}>{job.catalog ?? "—"}</span>
               <span style={{ fontSize: 14 }}>
                 <JobStatusDot status={job.status} label={turn ? `${JOB_STATUS[job.status].label} · ${turn}` : undefined} />
               </span>
@@ -594,39 +601,6 @@ function JobViewDrawer({
               ))}
             </dl>
 
-            {(d?.qcs.length ?? 0) > 0 && (
-              <section>
-                <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700 }}>Quality check</h3>
-                {d!.qcs.map((q, qi) => (
-                  <div key={q.id} style={{ padding: "12px 0", borderTop: "1px solid #F1F5F9", display: "flex", flexDirection: "column", gap: 6 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
-                      <StatusDot color={QC_RESULT[q.result].color} label={QC_RESULT[q.result].label} />
-                      <span style={{ fontSize: 13, color: "#475569" }}>
-                        {q.by} · {fmtDateTime(q.at)}
-                      </span>
-                    </div>
-                    {qi === 0 || q.receivedPieces !== null ? (
-                      <span style={{ fontSize: 14, color: "#334155" }}>
-                        {qcLine({ received: q.receivedPieces, rejected: q.rejectedPieces, notReceived: q.missingPieces })}
-                      </span>
-                    ) : null}
-                    {q.notes && <span style={{ fontSize: 14, color: "#475569" }}>{q.notes}</span>}
-                    {/* A log only: counts are in the line above; other problems (e.g. a reject reason) as plain text.
-                        Issues close by themselves at the next Receive & QC, never by hand. */}
-                    {q.issues
-                      .filter((i) => i.type === "NOT_DONE" || (i.type === "DEFECTIVE" && i.note && i.note !== "Rejected in QC"))
-                      .map((i) => (
-                        <span key={i.id} style={{ fontSize: 14, color: "#475569" }}>
-                          {QC_ISSUE_LABEL[i.type]}
-                          {i.qty ? ` · ${i.qty}` : ""}
-                          {i.note ? ` · ${i.note}` : ""}
-                        </span>
-                      ))}
-                  </div>
-                ))}
-              </section>
-            )}
-
             <section>
               <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700, display: "flex", justifyContent: "space-between" }}>
                 Fabric sent
@@ -678,6 +652,39 @@ function JobViewDrawer({
                 ))
               )}
             </section>
+
+            {(d?.qcs.length ?? 0) > 0 && (
+              <section>
+                <h3 style={{ margin: "0 0 8px", fontSize: 17, fontWeight: 700 }}>Quality check</h3>
+                {d!.qcs.map((q, qi) => (
+                  <div key={q.id} style={{ padding: "12px 0", borderTop: "1px solid #F1F5F9", display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap" }}>
+                      <StatusDot color={QC_RESULT[q.result].color} label={QC_RESULT[q.result].label} />
+                      <span style={{ fontSize: 13, color: "#475569" }}>
+                        {q.by} · {fmtDateTime(q.at)}
+                      </span>
+                    </div>
+                    {qi === 0 || q.receivedPieces !== null ? (
+                      <span style={{ fontSize: 14, color: "#334155" }}>
+                        {qcLine({ received: q.receivedPieces, rejected: q.rejectedPieces, notReceived: q.missingPieces })}
+                      </span>
+                    ) : null}
+                    {q.notes && <span style={{ fontSize: 14, color: "#475569" }}>{q.notes}</span>}
+                    {/* A log only: counts are in the line above; other problems (e.g. a reject reason) as plain text.
+                        Issues close by themselves at the next Receive & QC, never by hand. */}
+                    {q.issues
+                      .filter((i) => i.type === "NOT_DONE" || (i.type === "DEFECTIVE" && i.note && i.note !== "Rejected in QC"))
+                      .map((i) => (
+                        <span key={i.id} style={{ fontSize: 14, color: "#475569" }}>
+                          {QC_ISSUE_LABEL[i.type]}
+                          {i.qty ? ` · ${i.qty}` : ""}
+                          {i.note ? ` · ${i.note}` : ""}
+                        </span>
+                      ))}
+                  </div>
+                ))}
+              </section>
+            )}
 
             {main && !office && (
               <Input placeholder="Note for the office (optional)" value={note} onChange={(e) => setNote(e.target.value)} />

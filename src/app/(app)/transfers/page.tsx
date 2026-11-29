@@ -25,7 +25,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
       ? db.jobWork.findMany({
           where: { deletedAt: null, status: { in: TRANSFERABLE } },
           orderBy: { no: "desc" },
-          select: { id: true, no: true, title: true, status: true, jobberId: true, jobber: { select: { name: true } }, _count: { select: { challans: { where: { deletedAt: null } } } } },
+          select: { id: true, no: true, status: true, jobberId: true, jobber: { select: { name: true } }, catalog: { select: { name: true, volume: true } }, _count: { select: { challans: { where: { deletedAt: null } } } } },
         })
       : [],
     canWrite ? db.jobber.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
@@ -37,7 +37,7 @@ export default async function TransfersPage({ searchParams }: { searchParams: Pr
       initialJobId={job}
       jobs={jobs.map((j) => ({
         value: j.id,
-        label: `${jobNo(j.no)} · ${j.title} · ${j.jobber.name} (${JOB_STATUS[j.status].label})`,
+        label: [jobNo(j.no), j.catalog && `${j.catalog.name} ${j.catalog.volume ?? ""}`.trim(), `${j.jobber.name} (${JOB_STATUS[j.status].label})`].filter(Boolean).join(" · "),
         jobberId: j.jobberId,
         challans: j._count.challans,
       }))}

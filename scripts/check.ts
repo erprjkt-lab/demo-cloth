@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { catalogSchema, challanSchema, estimatePieces, masterSchema, piecesFrom, qcSchema, sumMeters, taskSchema } from "../src/lib/validation";
 import { challanNo, dueLabel } from "../src/lib/format";
 import { canSetStatus, nextStatus, piecesDue } from "../src/lib/jobs";
+import { groupHoldings } from "../src/lib/validation";
 import { can, effectivePerms } from "../src/lib/permissions";
 
 const line = (lumps: string[]) => ({ designId: "d1", partId: "p1", lumps });
@@ -135,3 +136,17 @@ assert.equal(piecesDue(100, { result: "REWORK", issues: [{ qty: 80 }, { qty: 40 
 assert.equal(piecesDue(100, { result: "ISSUES_ACCEPTED", issues: [{ qty: 10 }] }), 100);
 assert.equal(piecesDue(null, { result: "REWORK", issues: [{ qty: 10 }] }), null);
 console.log("check: qc rework pieces passed");
+
+// Catalogue "By design & part": one row per design unless the same part is split between jobbers.
+{
+  const h = (designId: string, jobber: string, meters: Record<string, string[]>) => ({ designId, design: designId, jobber, meters });
+  const one = groupHoldings([h("red", "Apex", { top: ["78"] }), h("red", "Surendra", { pant: ["70"] })]);
+  assert.equal(one.length, 1); // Top with Apex, Pant with Surendra → a single red row
+  assert.deepEqual(one[0].cells, { top: { m: "78.00", jobber: "Apex" }, pant: { m: "70.00", jobber: "Surendra" } });
+  assert.equal(one[0].total, "148.00");
+  const split = groupHoldings([h("red", "Apex", { top: ["50"] }), h("red", "Meet", { top: ["28"], pant: ["10"] })]);
+  assert.equal(split.length, 2); // Top held by two jobbers → one row each
+  assert.deepEqual(split.map((r) => [r.jobbers, r.total]), [["Apex", "50.00"], ["Meet", "38.00"]]);
+  assert.equal(groupHoldings([h("red", "A", { top: ["1"] }), h("blue", "A", { top: ["2"] })]).length, 2); // designs never merge
+}
+console.log("check: catalogue holdings grouping passed");

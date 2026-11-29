@@ -2,9 +2,9 @@
 
 // Design-system building blocks shared by every page, so phone, tablet and desktop stay in sync:
 // PageHeader, DataTable (table on tablet/desktop, list rows on phone), TabFilter, StatusDot, Due, useRun.
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { LeftOutlined, SearchOutlined } from "@ant-design/icons";
 import {
   App,
@@ -34,6 +34,35 @@ export function useScreen() {
   const phone = s.md === false;
   const desktop = s.xl !== false;
   return { phone, tablet: !phone && !desktop, desktop };
+}
+
+/**
+ * Opens a list page's "new" drawer from a link (?new=1), e.g. "Add new jobber" in the job form.
+ * Returns a function to call when that drawer closes: it goes back to ?back= (same-site paths
+ * only), or just drops ?new= so a reload doesn't reopen it.
+ */
+export function useNewFromLink(openNew: () => void) {
+  const params = useSearchParams();
+  const router = useRouter();
+  const viaLink = useRef(false);
+  const isNew = params.get("new") === "1";
+  const open = useRef(openNew);
+  useEffect(() => {
+    open.current = openNew;
+  });
+  // After hydration: a drawer rendered open on the server wouldn't match the client.
+  useEffect(() => {
+    if (!isNew) return;
+    viaLink.current = true;
+    open.current();
+  }, [isNew]);
+  return () => {
+    if (!viaLink.current) return;
+    viaLink.current = false;
+    const back = params.get("back");
+    if (back?.startsWith("/") && !back.startsWith("//")) router.push(back);
+    else router.replace(window.location.pathname);
+  };
 }
 
 /** Right-side drawer width: full screen on phones, the given width elsewhere. */

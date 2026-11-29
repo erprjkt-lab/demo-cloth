@@ -5,13 +5,14 @@ import Link from "next/link";
 import { EditOutlined, EyeOutlined, PlusOutlined } from "@ant-design/icons";
 import { Button } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, PageHeader } from "@/components/ui";
+import { DataTable, PageHeader, useNewFromLink } from "@/components/ui";
 import { JobberDrawer, type Jobber } from "./JobberDrawer";
 
 type Row = Jobber & { openJobs: number };
 
 export function JobbersClient({ rows, canWrite, canModify }: { rows: Row[]; canWrite: boolean; canModify: boolean }) {
   const [editing, setEditing] = useState<Jobber | null | undefined>(undefined);
+  const closedNew = useNewFromLink(() => canWrite && setEditing(null));
 
   const columns: TableColumnsType<Row> = [
     { title: "Jobber", dataIndex: "name", render: (n, r) => <Link href={`/jobbers/${r.id}`}>{n}</Link> },
@@ -47,7 +48,13 @@ export function JobbersClient({ rows, canWrite, canModify }: { rows: Row[]; canW
           { key: "edit", label: "Edit", icon: <EditOutlined />, hidden: !canModify, onClick: () => setEditing(r) },
         ]}
       />
-      <JobberDrawer jobber={editing} onClose={() => setEditing(undefined)} />
+      <JobberDrawer
+        jobber={editing}
+        onClose={() => {
+          setEditing(undefined);
+          closedNew();
+        }}
+      />
     </>
   );
 }
