@@ -17,14 +17,13 @@ What is still needed before the Job Challan app is usable, in the order to do it
 
 ### Database made before Masters existed (Nov 2026)
 
-Parts and catalogue types moved from fixed values into the **Masters** table. On a database that still has the old columns, run this once, then push the schema:
+Parts and catalogue types moved from fixed values into the **Masters** table. The migration `20261129120000_masters_lists` does this and keeps every challan line and catalogue on the same part or type. Apply it with:
 
 ```
-npx tsx scripts/migrate-masters.ts
-npx prisma db push
+npx prisma migrate deploy
 ```
 
-The script keeps every challan line and catalogue on the same part or type, and does nothing on a database that is already migrated or brand new. (The shared db.prisma.io database is already migrated.) A brand-new database only needs `npx prisma db push` and `npm run db:seed`.
+A database made earlier with `db push` (no migration history) first needs `npx prisma migrate resolve --applied 0_init`; `docker/migrate.sh` does this automatically. A brand-new database only needs `npx prisma migrate deploy` and `npm run db:seed`. (The shared db.prisma.io database is already up to date.) See `prisma/migrations/README.md`.
 
 ## 2. The `.env` file
 
