@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { RightOutlined } from "@ant-design/icons";
 import { Button, Card } from "antd";
-import { DataTable, Due, JobStatusDot, Ledger, PageHeader, useScreen } from "@/components/ui";
+import { DataTable, Due, FieldLines, JobStatusDot, Ledger, PageHeader, useScreen } from "@/components/ui";
 import { jobNo, type JobStatus } from "@/lib/jobs";
 
 type Running = { id: string; no: number; catalog: string | null; status: JobStatus; dueDate: Date | null; jobber: string };
@@ -87,7 +87,12 @@ export function Dashboard({
                 <span style={{ fontSize: 15, fontWeight: 600 }}>
                   <Ledger>{jobNo(j.no)}</Ledger>
                 </span>
-                <span style={{ fontSize: 14, color: "#475569" }}>{[j.catalog, j.jobber].filter(Boolean).join(" · ")}</span>
+                <FieldLines
+                  items={[
+                    ["Catalogue", j.catalog ?? "—"],
+                    ["Jobber", j.jobber],
+                  ]}
+                />
                 <span style={{ fontSize: 14 }}>
                   <JobStatusDot status={j.status} size={7} />
                 </span>
