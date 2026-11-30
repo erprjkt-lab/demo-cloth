@@ -53,10 +53,11 @@ const catalog = (pieces: number | null, big: number) => ({
   piecesPerDesign: pieces,
   designs: [{ colourName: "Green" }],
   sizes: { S: 50, M: 50, L: 50, XL: 50, XXL: big, XXXL: big, XXXXL: big, XXXXXL: big },
-  photoUrl: null,
-  photoPublicId: null,
+  photos: [{ url: `/photos/job-challan/${"a".repeat(8)}-aaaa-aaaa-aaaa-${"a".repeat(12)}.jpg`, publicId: "a" }, { url: `/photos/job-challan/${"b".repeat(8)}-bbbb-bbbb-bbbb-${"b".repeat(12)}.jpg`, publicId: "b", designId: "d1" }],
 });
 assert.equal(catalogSchema.safeParse(catalog(1000, 200)).success, true);
+assert.equal(catalogSchema.safeParse(catalog(1000, 200)).data?.photos[0].designId, null);
+assert.equal(catalogSchema.safeParse({ ...catalog(1000, 200), photos: [{ url: "https://evil.example/a.jpg", publicId: "a" }] }).success, false);
 assert.equal(catalogSchema.safeParse(catalog(1000, 199)).success, false);
 assert.equal(catalogSchema.safeParse(catalog(null, 199)).success, true); // pieces per design is optional
 assert.equal(catalogSchema.safeParse({ ...catalog(null, 0), piecesPerDesign: "" }).data?.piecesPerDesign, null);

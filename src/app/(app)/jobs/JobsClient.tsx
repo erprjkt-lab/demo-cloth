@@ -9,7 +9,7 @@ import { Alert, App, Button, Card, DatePicker, Drawer, Form, Image, Input, Input
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, FieldLines, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
 import { downloadChallan } from "@/lib/download";
-import { fmtDate, fmtDateTime, thumb } from "@/lib/format";
+import { fmtDate, fmtDateTime } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
 import {
   canSetStatus,
@@ -26,7 +26,8 @@ import {
 } from "@/lib/jobs";
 import type { Action } from "@/lib/permissions";
 import { sumMeters } from "@/lib/validation";
-import { approveJob, deleteJob, getJobDetail, saveJob, setJobStatus } from "./actions";
+import { approveJob, deleteJob, getJobDetail, saveJob, setFabricPhoto, setJobStatus } from "./actions";
+import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { QcModal } from "./QcModal";
 
 type Role = "ADMIN" | "STAFF" | "JOBBER";
@@ -441,6 +442,11 @@ function JobViewDrawer({
   const [newStatus, setNewStatus] = useState<JobStatus>();
   const [note, setNote] = useState("");
 
+  async function changePhoto(challanId: string, photo: Photo) {
+    if (await run(setFabricPhoto(challanId, photo), photo ? "Photo saved" : "Photo removed"))
+      setDetail((d) => d && { ...d, fabric: d.fabric.map((f) => (f.id === challanId ? { ...f, photo } : f)) });
+  }
+
   // Reload whenever a different job (or a new status of the same job) is shown.
   const jobId = job?.id;
   const jobStatus = job?.status;
@@ -652,10 +658,18 @@ function JobViewDrawer({
                       </div>
                     ))}
                     {f.remarks && <span style={{ fontSize: 14, color: "#475569", paddingTop: 8 }}>{f.remarks}</span>}
-                    {f.photoUrl && (
-                      <div style={{ paddingTop: 8 }}>
-                        <Image src={thumb(f.photoUrl, 400)} preview={{ src: f.photoUrl }} width={160} alt="Design" />
+                    {/* Office users can add, change or remove the photo here; jobbers just see it. */}
+                    {office && canModify ? (
+                      <div style={{ paddingTop: 10 }}>
+                        <div style={{ ...muted, paddingBottom: 6 }}>Design photo</div>
+                        <PhotoInput value={f.photo} onChange={(p) => changePhoto(f.id, p)} />
                       </div>
+                    ) : (
+                      f.photo && (
+                        <div style={{ paddingTop: 8 }}>
+                          <Image src={f.photo.url} width={160} alt="Design" />
+                        </div>
+                      )
                     )}
                   </div>
                 ))

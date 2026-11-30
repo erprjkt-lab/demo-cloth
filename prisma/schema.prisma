@@ -130,6 +130,7 @@ model Catalog {
   designCount     Int
   piecesPerDesign Int?
   totalPieces     Int?
+  /// Old single photo, copied into `photos` by migration; no longer read or written. Drop once production runs that code.
   photoUrl        String?
   photoPublicId   String?
   /// Set when the finished catalogue is dispatched: it moves to the Dispatched tab and out of new-job pickers.
@@ -141,10 +142,26 @@ model Catalog {
   sizes    CatalogSize[]
   perPiece CatalogPart[]
   designs  Design[]
+  photos   CatalogPhoto[]
   challans Challan[]
   jobs     JobWork[]
 
   @@index([updatedAt])
+}
+
+/// A catalogue's photos, in order (the first is its thumbnail). designId: the photo shows that design colour.
+model CatalogPhoto {
+  id        String   @id @default(cuid())
+  catalogId String
+  catalog   Catalog  @relation(fields: [catalogId], references: [id], onDelete: Cascade)
+  designId  String?
+  design    Design?  @relation(fields: [designId], references: [id], onDelete: SetNull)
+  url       String
+  publicId  String
+  sort      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([catalogId, sort])
 }
 
 model CatalogSize {
@@ -175,7 +192,8 @@ model Design {
   catalog    Catalog @relation(fields: [catalogId], references: [id], onDelete: Cascade)
   colourName String
 
-  lines ChallanLine[]
+  lines  ChallanLine[]
+  photos CatalogPhoto[]
 }
 
 model Challan {

@@ -1,7 +1,5 @@
 export const challanNo = (no: number) => `CH-${String(no).padStart(4, "0")}`;
 
-/** Cloudinary resize transform; leaves non-Cloudinary URLs untouched. */
-export const thumb = (url: string, w = 200) => url.replace("/upload/", `/upload/w_${w},c_limit,q_auto,f_auto/`);
 
 export const fmtDate = (d: Date) =>
   d.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });

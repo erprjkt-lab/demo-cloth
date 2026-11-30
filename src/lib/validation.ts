@@ -25,6 +25,10 @@ const opt = (max = 200) => z.string().trim().max(max).nullish().transform((v) =>
 const optMatch = (re: RegExp, msg: string) =>
   z.string().trim().nullish().refine((v) => !v || re.test(v), msg).transform((v) => v || null);
 const optId = z.string().nullish().transform((v) => v || null);
+/** An uploaded photo (see lib/photo.ts). */
+/** Where an uploaded photo is stored: /photos/<key> (see lib/r2.ts). */
+const photoUrl = z.string().regex(/^\/photos\/job-challan\/[0-9a-f-]{36}\.jpg$/, "Photo upload looks broken. Remove it and add it again.");
+export const photoSchema = z.object({ url: photoUrl, publicId: z.string().max(300) });
 const mobile = /^\d{10}$/;
 
 export const passwordSchema = z.string().min(8, "Password must be at least 8 characters").max(72);
@@ -85,8 +89,8 @@ export const catalogSchema = z
       )
       .max(50)
       .default([]),
-    photoUrl: z.string().url().nullish().transform((v) => v ?? null),
-    photoPublicId: optId,
+    /** In display order; the first is the thumbnail. designId ties a photo to a design colour. */
+    photos: z.array(photoSchema.extend({ designId: z.string().nullish().transform((v) => v ?? null) })).max(30, "Up to 30 photos").default([]),
   })
   .refine((c) => c.piecesPerDesign === null || sizeTotal(c.sizes) === c.piecesPerDesign, {
     message: "Size ratio must add up to pieces per design",
@@ -110,7 +114,7 @@ export const challanSchema = z.object({
   catalogId: z.string().min(1, "Pick a catalogue"),
   fabricDetail: opt(200),
   remarks: opt(500),
-  designPhotoUrl: z.string().url().nullish().transform((v) => v ?? null),
+  designPhotoUrl: photoUrl.nullish().transform((v) => v ?? null),
   designPhotoId: optId,
   lines: z
     .array(

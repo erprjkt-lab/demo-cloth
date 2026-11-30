@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Col, Divider, Drawer, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
-import { PhotoInput, type Photo } from "@/components/PhotoInput";
+import { PhotosInput, type ListPhoto } from "@/components/PhotoInput";
 import { MasterPicker, useRun, useDrawerSize } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
 import { SIZE_LABEL, SIZES } from "@/lib/validation";
@@ -22,7 +22,8 @@ export type CatalogInput = {
   sizes: Partial<Record<(typeof SIZES)[number], number>>;
   /** Meters of fabric one piece takes, keyed by part id. */
   perPiece: Record<string, number>;
-  photo: Photo;
+  /** In order; the first is the thumbnail. */
+  photos: ListPhoto[];
 };
 
 /** Create (catalog = null) or edit a catalogue. open = catalog !== undefined. */
@@ -74,7 +75,7 @@ export function CatalogDrawer({
     form.setFieldsValue(
       catalog
         ? { ...catalog, perPiece: Object.entries(catalog.perPiece).map(([partId, meters]) => ({ partId, meters })) }
-        : { typeId: types.find((t) => t.isActive)?.id, designs: [{ colourName: "" }], sizes: {}, perPiece: [{}] },
+        : { typeId: types.find((t) => t.isActive)?.id, designs: [{ colourName: "" }], sizes: {}, perPiece: [{}], photos: [] },
     );
   }, [catalog, form, types]);
 
@@ -82,7 +83,7 @@ export function CatalogDrawer({
     await form.validateFields();
     // validateFields only returns fields that have an input; the designs' ids don't, and without
     // them the server sees every existing colour as removed (and Red, used on jobs, as an error).
-    const { photo, ...v } = form.getFieldsValue(true);
+    const v = form.getFieldsValue(true);
     setSaving(true);
     const ok = await run(
       saveCatalog(catalog?.id ?? null, {
@@ -92,8 +93,7 @@ export function CatalogDrawer({
         perPiece: ((v.perPiece ?? []) as { partId?: string; meters?: number }[])
           .filter((r) => r.partId && r.meters)
           .map((r) => ({ partId: r.partId, meters: String(r.meters) })),
-        photoUrl: photo?.url ?? null,
-        photoPublicId: photo?.publicId ?? null,
+        photos: v.photos ?? [],
       }),
       catalog ? "Catalogue updated" : "Catalogue created",
     );
@@ -246,8 +246,8 @@ export function CatalogDrawer({
           )}
         </Form.List>
 
-        <Form.Item name="photo" label="Catalogue photo">
-          <PhotoInput />
+        <Form.Item name="photos" label="Catalogue photos" extra="The first photo is the thumbnail. Design photos added on a job show here too.">
+          <PhotosInput />
         </Form.Item>
       </Form>
 

@@ -7,7 +7,7 @@ import { jobScope, requirePerm } from "@/lib/auth";
 import { canSetStatus, JOB_STATUS, JOB_STEPS, jobNo, piecesDue, QC_ISSUE_LABEL, QC_RESULT, type JobStatus } from "@/lib/jobs";
 import { pushToJobber, pushToUser } from "@/lib/push";
 import { activeMasters } from "@/lib/masters";
-import { firstError, jobWorkSchema, newJobSchema, qcSchema, sumMeters } from "@/lib/validation";
+import { firstError, jobWorkSchema, newJobSchema, photoSchema, qcSchema, sumMeters } from "@/lib/validation";
 
 type Result = { error?: string };
 const toDate = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
@@ -149,6 +149,22 @@ export async function setJobStatus(id: string, to: JobStatus, note?: string): Pr
   return {};
 }
 
+/** Sets, replaces or removes (null) the design photo on a job's fabric entry. */
+export async function setFabricPhoto(challanId: string, photo: unknown): Promise<Result> {
+  const me = await requirePerm("jobs", "modify");
+  if (me.role === "JOBBER") return { error: "Not allowed" };
+  const parsed = photoSchema.nullable().safeParse(photo);
+  if (!parsed.success) return { error: "Photo upload looks broken. Remove it and add it again." };
+  // ponytail: the replaced file stays in R2, like removed catalogue photos.
+  const r = await db.challan.updateMany({
+    where: { id: challanId, deletedAt: null },
+    data: { designPhotoUrl: parsed.data?.url ?? null, designPhotoId: parsed.data?.publicId ?? null },
+  });
+  if (r.count !== 1) return { error: "Job not found" };
+  revalidatePath("/jobs");
+  return {};
+}
+
 export async function deleteJob(id: string): Promise<Result> {
   await requirePerm("jobs", "delete");
   await db.jobWork.update({ where: { id }, data: { deletedAt: new Date() } });
@@ -173,6 +189,7 @@ export async function getJobDetail(id: string) {
           fabricDetail: true,
           remarks: true,
           designPhotoUrl: true,
+          designPhotoId: true,
           lines: {
             select: {
               id: true,
@@ -204,7 +221,7 @@ export async function getJobDetail(id: string) {
       date: c.date,
       fabricDetail: c.fabricDetail,
       remarks: c.remarks,
-      photoUrl: c.designPhotoUrl,
+      photo: c.designPhotoUrl ? { url: c.designPhotoUrl, publicId: c.designPhotoId ?? "" } : null,
       lines: [...c.lines]
         .sort((a, b) => a.design.colourName.localeCompare(b.design.colourName) || a.part.sort - b.part.sort)
         .map((l) => {

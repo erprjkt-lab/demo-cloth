@@ -36,7 +36,7 @@ A database made earlier with `db push` (no migration history) first needs `npx p
 | `SESSION_SECRET` | 32+ random characters | `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `SEED_ADMIN_USERNAME` | First admin's user ID (default `admin`) | You choose |
 | `SEED_ADMIN_PASSWORD` | First admin's password, 8+ characters | You choose; change it after first login |
-| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Photo upload keys | Free account at cloudinary.com → Dashboard. Without them the app works, but photo upload shows "not set up". |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | Photo storage (a private Cloudflare R2 bucket) | Cloudflare → R2: create the bucket; the Overview page shows the Account ID; Manage API Tokens → Account API token, Object Read & Write on that bucket. No public access or CORS needed. Without them the app works, but photo upload shows "not set up". |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Push notification keys | `npx web-push generate-vapid-keys`. Use a new pair for production. |
 | `VAPID_SUBJECT` | `mailto:` + a real contact email | You choose |
 | `CRON_SECRET` | Random string that protects `/api/cron/reminders` | Same command as `SESSION_SECRET` |
@@ -99,7 +99,7 @@ Each one is marked with a `ponytail:` comment in the code.
 |---|---|---|
 | Challan list shows the newest 100 only (search still finds older ones) | `src/app/(app)/challans/page.tsx` | More than ~100 challans in normal use |
 | Office users see every task, with no "mine" filter | `src/app/(app)/tasks/page.tsx` | The task list gets long |
-| Replaced photos are not deleted from Cloudinary | `src/app/(app)/catalogs/actions.ts` | Cloudinary storage gets tight |
+| Removed photos are not deleted from R2 | `src/app/(app)/catalogs/actions.ts` | R2 storage gets tight |
 | All times are Indian Standard Time | `src/lib/format.ts` | The business works across time zones |
 | Lump limits are guesses | `src/lib/validation.ts` | The owner confirms (section 4) |
 

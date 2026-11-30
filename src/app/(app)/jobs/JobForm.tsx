@@ -68,6 +68,8 @@ export function JobForm({
   const [designFor, setDesignFor] = useState<number | null>(null);
   const [designMenu, setDesignMenu] = useState<number | null>(null); // whose design dropdown is open
   const [designName, setDesignName] = useState("");
+  const [designPhoto, setDesignPhoto] = useState<Photo>(null);
+  const [designPhotoBusy, setDesignPhotoBusy] = useState(false);
   const [designError, setDesignError] = useState("");
   const [savingDesign, setSavingDesign] = useState(false);
   // challan = approve, download the challan PDF, then back to the Job Work list.
@@ -118,9 +120,9 @@ export function JobForm({
     };
 
   async function saveDesign() {
-    if (!catalog || designFor === null) return;
+    if (!catalog || designFor === null || designPhotoBusy) return;
     setSavingDesign(true);
-    const res = await addDesign(catalog.id, designName).catch(() => ({ error: "Could not save. Check your connection and try again.", design: undefined }));
+    const res = await addDesign(catalog.id, designName, designPhoto).catch(() => ({ error: "Could not save. Check your connection and try again.", design: undefined }));
     setSavingDesign(false);
     if (res.error || !res.design) return setDesignError(res.error ?? "Could not save the design");
     const d = res.design;
@@ -295,6 +297,8 @@ export function JobForm({
                     ? addNew("Add new design", () => {
                         setDesignMenu(null); // not left open behind the popup
                         setDesignName("");
+                        setDesignPhoto(null);
+                        setDesignPhotoBusy(false);
                         setDesignError("");
                         setDesignFor(l.key);
                       })
@@ -364,12 +368,15 @@ export function JobForm({
         onOk={saveDesign}
         okText="Add design"
         confirmLoading={savingDesign}
-        okButtonProps={{ disabled: !designName.trim() }}
+        okButtonProps={{ disabled: !designName.trim() || designPhotoBusy }}
         destroyOnHidden
       >
         <Form layout="vertical" component="div">
           <Form.Item label="Design colour" required help={designError || "Also added to the catalogue."} validateStatus={designError ? "error" : undefined}>
             <Input autoFocus maxLength={50} placeholder="e.g. Green" value={designName} onChange={(e) => setDesignName(e.target.value)} onPressEnter={saveDesign} />
+          </Form.Item>
+          <Form.Item label="Design photo" extra="Optional. Saved to the catalogue's photos." style={{ marginBottom: 0 }}>
+            <PhotoInput value={designPhoto} onChange={setDesignPhoto} onBusy={setDesignPhotoBusy} />
           </Form.Item>
         </Form>
       </Modal>
