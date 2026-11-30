@@ -3,12 +3,12 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, Col, DatePicker, Divider, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
+import { DeleteOutlined, DownOutlined, PlusOutlined } from "@ant-design/icons";
+import { Alert, App, Button, Card, Col, DatePicker, Divider, Dropdown, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
-import { downloadChallan } from "@/lib/download";
+import { downloadChallan, type ChallanPaper } from "@/lib/download";
 import { today } from "@/lib/format";
 import { estimatePieces, MAX_LUMPS_PER_LINE, piecesFrom, sumMeters } from "@/lib/validation";
 import { addDesign } from "../catalogs/actions";
@@ -137,7 +137,7 @@ export function JobForm({
     setDesignFor(null);
   }
 
-  function submit(m: "draft" | "approve" | "challan") {
+  function submit(m: "draft" | "approve" | "challan", paper: ChallanPaper = "plain") {
     setError("");
     setMode(m);
     start(async () => {
@@ -160,7 +160,7 @@ export function JobForm({
       if (approved.error) return setError(`Saved as a draft, but not approved: ${approved.error}`);
       if (m !== "challan") return router.push(`/jobs?view=${res.id}`);
       try {
-        await downloadChallan(res.id!);
+        await downloadChallan(res.id!, paper);
         message.success("Job approved; challan downloaded");
         router.push("/jobs");
       } catch (e) {
@@ -432,15 +432,27 @@ export function JobForm({
             >
               {phone ? "Approve" : "Save & approve"}
             </Button>
-            <Button
-              type="primary"
-              loading={pending && mode === "challan"}
+            {/* Asks which challan: our own header on blank paper, or the pre-printed letterhead pad. */}
+            <Dropdown
+              trigger={["click"]}
+              placement="topRight"
               disabled={pending}
-              onClick={() => submit("challan")}
-              style={{ height: 48, paddingInline: phone ? 12 : 24, fontSize: 15, flex: phone ? 1.4 : undefined }}
+              menu={{
+                items: [
+                  { key: "plain", label: "Challan with our header (blank paper)" },
+                  { key: "printed", label: "Challan for printed letterhead paper" },
+                ],
+                onClick: ({ key }) => submit("challan", key as ChallanPaper),
+              }}
             >
-              {phone ? "Approve + challan" : "Approve & download challan"}
-            </Button>
+              <Button
+                type="primary"
+                loading={pending && mode === "challan"}
+                style={{ height: 48, paddingInline: phone ? 12 : 24, fontSize: 15, flex: phone ? 1.4 : undefined }}
+              >
+                {phone ? "Approve + challan" : "Approve & download challan"} <DownOutlined />
+              </Button>
+            </Dropdown>
           </>
         )}
       </div>
