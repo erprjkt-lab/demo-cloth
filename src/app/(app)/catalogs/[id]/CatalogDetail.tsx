@@ -5,7 +5,6 @@ import { EditOutlined } from "@ant-design/icons";
 import { Button, Card, Col, Descriptions, Image, Row, Table, Tabs, Tag } from "antd";
 import { DataTable, Ledger, PageHeader } from "@/components/ui";
 import { ChallanTable } from "@/components/ChallanTable";
-import { thumb } from "@/lib/format";
 import type { ChallanRow } from "@/lib/rows";
 import type { MasterOption } from "@/lib/masters";
 import { SIZE_LABEL, SIZES, type HoldingCell } from "@/lib/validation";
@@ -53,7 +52,7 @@ export function CatalogDetail({
       />
 
       <Row gutter={12} style={{ marginBottom: 12 }}>
-        <Col xs={24} lg={c.photo ? 16 : 24}>
+        <Col xs={24} lg={c.photos.length ? 16 : 24}>
           <Card style={{ height: "100%" }}>
             <Descriptions
               size="small"
@@ -107,10 +106,32 @@ export function CatalogDetail({
             />
           </Card>
         </Col>
-        {c.photo && (
+        {c.photos.length > 0 && (
           <Col xs={24} lg={8}>
-            <Card style={{ height: "100%", textAlign: "center" }}>
-              <Image src={thumb(c.photo.url, 600)} preview={{ src: c.photo.url }} alt={title} style={{ maxHeight: 260, objectFit: "contain" }} />
+            {/* Equal squares, three to a row; design photos carry the design's name. Tap to see it whole.
+                Two rows show; more photos scroll inside the box, so it never grows. */}
+            <Card style={{ height: "100%" }} title={`Photos (${c.photos.length})`}>
+              <Image.PreviewGroup>
+                <div
+                  style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, maxWidth: 520, maxHeight: 262, overflowY: "auto", paddingRight: 4 }}
+                >
+                  {c.photos.map((p, i) => (
+                    <figure key={`${i}:${p.url}`} style={{ margin: 0, minWidth: 0 }}>
+                      <Image
+                        src={p.url}
+                        alt={p.caption ?? title}
+                        width="100%"
+                        style={{ aspectRatio: "1 / 1", objectFit: "cover", borderRadius: 8, background: "#F1F5F9", border: "1px solid #E2E8F0" }}
+                      />
+                      {c.photos.some((x) => x.caption) && (
+                        <figcaption style={{ fontSize: 12, color: "#475569", marginTop: 4, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minHeight: 18 }}>
+                          {p.caption ?? ""}
+                        </figcaption>
+                      )}
+                    </figure>
+                  ))}
+                </div>
+              </Image.PreviewGroup>
             </Card>
           </Col>
         )}

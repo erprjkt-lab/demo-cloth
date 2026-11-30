@@ -16,6 +16,7 @@ export async function CatalogList({ dispatched }: { dispatched: boolean }) {
         sizes: true,
         perPiece: true,
         designs: { orderBy: { colourName: "asc" }, select: { id: true, colourName: true } },
+        photos: { orderBy: { sort: "asc" }, select: { url: true, publicId: true, designId: true, design: { select: { colourName: true } } } },
       },
     }),
     getMasters("CATALOG_TYPE"),
@@ -44,7 +45,7 @@ export async function CatalogList({ dispatched }: { dispatched: boolean }) {
         designs: c.designs,
         sizes: Object.fromEntries(c.sizes.map((s) => [s.size, s.qty])),
         perPiece: Object.fromEntries(c.perPiece.map((p) => [p.partId, p.meters.toNumber()])),
-        photo: c.photoUrl ? { url: c.photoUrl, publicId: c.photoPublicId ?? "" } : null,
+        photos: c.photos.map((p) => ({ url: p.url, publicId: p.publicId, designId: p.designId, caption: p.design?.colourName })),
         updatedAt: c.updatedAt,
         dispatchedAt: c.dispatchedAt,
       }))}

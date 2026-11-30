@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { requirePerm, requireUser } from "@/lib/auth";
 import { activeMasters } from "@/lib/masters";
 import { can } from "@/lib/permissions";
-import { catalogSchema, designNameSchema, firstError, masterSchema, SIZES } from "@/lib/validation";
+import { catalogSchema, designNameSchema, firstError, masterSchema, photoSchema, SIZES } from "@/lib/validation";
 
 type Result = { error?: string };
 
@@ -15,7 +15,8 @@ export async function saveCatalog(id: string | null, input: unknown): Promise<Re
   const parsed = catalogSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
 
-  const { designs, sizes, perPiece, ...rest } = parsed.data;
+  const { designs, sizes, perPiece, photos, ...rest } = parsed.data;
+  const photoRows = photos.map((p, sort) => ({ url: p.url, publicId: p.publicId, sort }));
   const partIds = [...new Set(perPiece.map((p) => p.partId))];
   if (partIds.length !== perPiece.length) return { error: "A part is listed twice under fabric per piece" };
   if ((await db.masterItem.count({ where: { kind: "PART", id: { in: partIds } } })) !== partIds.length) return { error: "Unknown part under fabric per piece" };
@@ -33,6 +34,7 @@ export async function saveCatalog(id: string | null, input: unknown): Promise<Re
         sizes: { create: sizeRows },
         perPiece: { create: perPiece },
         designs: { create: designs.map((d) => ({ colourName: d.colourName })) },
+        photos: { create: photoRows },
       },
     });
     revalidatePath("/catalogs");
@@ -43,14 +45,19 @@ export async function saveCatalog(id: string | null, input: unknown): Promise<Re
   const used = await db.design.findFirst({ where: { catalogId: id, id: { notIn: keep }, lines: { some: {} } } });
   if (used) return { error: `Design "${used.colourName}" is used on jobs and can't be removed` };
 
-  // ponytail: a replaced photo stays in Cloudinary; add a cleanup job if storage gets tight.
+  // ponytail: a removed photo stays in R2; add a cleanup job if storage gets tight.
   await db.$transaction([
+    db.catalogPhoto.deleteMany({ where: { catalogId: id } }),
     db.catalog.update({ where: { id, deletedAt: null }, data }),
     db.design.deleteMany({ where: { catalogId: id, id: { notIn: keep } } }),
     ...designs
       .filter((d) => d.id)
       .map((d) => db.design.update({ where: { id: d.id, catalogId: id }, data: { colourName: d.colourName } })),
     db.design.createMany({ data: designs.filter((d) => !d.id).map((d) => ({ catalogId: id, colourName: d.colourName })) }),
+    // A photo keeps its design only if that design is still on the catalogue.
+    db.catalogPhoto.createMany({
+      data: photoRows.map((p, i) => ({ ...p, catalogId: id, designId: keep.includes(photos[i].designId ?? "") ? photos[i].designId : null })),
+    }),
     db.catalogPart.deleteMany({ where: { catalogId: id } }),
     db.catalogPart.createMany({ data: perPiece.map((p) => ({ catalogId: id, ...p })) }),
     ...sizeRows.map((s) =>
@@ -101,26 +108,39 @@ export async function setCatalogDispatched(id: string, dispatched: boolean): Pro
 /**
  * Adds a design colour to a catalogue from the job form, keeping the catalogue's design count and
  * total pieces in step (as saving the catalogue does). The same name, ignoring case, is reused.
+ * An optional photo is added to the catalogue's photos, tagged with the design.
  */
-export async function addDesign(catalogId: string, colourName: unknown): Promise<Result & { design?: { id: string; colourName: string } }> {
+export async function addDesign(
+  catalogId: string,
+  colourName: unknown,
+  photo?: unknown,
+): Promise<Result & { design?: { id: string; colourName: string } }> {
   const me = await requirePerm("catalogs", "modify");
   if (me.role === "JOBBER") return { error: "Not allowed" };
   const parsed = designNameSchema.safeParse(colourName);
   if (!parsed.success) return { error: firstError(parsed.error) };
   const name = parsed.data;
+  const pic = photoSchema.nullish().safeParse(photo);
+  if (!pic.success) return { error: "Photo upload looks broken. Remove it and try again." };
 
   const catalog = await db.catalog.findFirst({ where: { id: catalogId, deletedAt: null }, select: { piecesPerDesign: true } });
   if (!catalog) return { error: "Catalogue not found" };
-  const same = await db.design.findFirst({ where: { catalogId, colourName: { equals: name, mode: "insensitive" } }, select: { id: true, colourName: true } });
-  if (same) return { design: same };
 
   const design = await db.$transaction(async (tx) => {
-    const d = await tx.design.create({ data: { catalogId, colourName: name }, select: { id: true, colourName: true } });
-    const designCount = await tx.design.count({ where: { catalogId } });
-    await tx.catalog.update({
-      where: { id: catalogId },
-      data: { designCount, totalPieces: catalog.piecesPerDesign === null ? null : designCount * catalog.piecesPerDesign },
-    });
+    const select = { id: true, colourName: true };
+    let d = await tx.design.findFirst({ where: { catalogId, colourName: { equals: name, mode: "insensitive" } }, select });
+    if (!d) {
+      d = await tx.design.create({ data: { catalogId, colourName: name }, select });
+      const designCount = await tx.design.count({ where: { catalogId } });
+      await tx.catalog.update({
+        where: { id: catalogId },
+        data: { designCount, totalPieces: catalog.piecesPerDesign === null ? null : designCount * catalog.piecesPerDesign },
+      });
+    }
+    if (pic.data) {
+      const last = await tx.catalogPhoto.aggregate({ where: { catalogId }, _max: { sort: true } });
+      await tx.catalogPhoto.create({ data: { catalogId, designId: d.id, ...pic.data, sort: (last._max.sort ?? -1) + 1 } });
+    }
     return d;
   });
   revalidatePath("/catalogs");

@@ -1,7 +1,7 @@
 # Job Challan – Yash Enterprise
 
 Mobile-first web app that records fabric given to stitching jobbers on challans.
-Next.js 15 · Prisma · PostgreSQL · iron-session · Cloudinary · Web Push.
+Next.js 15 · Prisma · PostgreSQL · iron-session · Cloudflare R2 · Web Push.
 
 ## Setup
 
@@ -16,13 +16,13 @@ Next.js 15 · Prisma · PostgreSQL · iron-session · Cloudinary · Web Push.
    ```
 4. Open http://localhost:3000 (or `http://<PC-IP>:3000` on a phone on the same Wi-Fi) and sign in as the seeded admin.
 
-Photos need the three `CLOUDINARY_*` variables; without them everything else works and photo upload says it is not set up.
+Photos need the four `R2_*` variables (a private Cloudflare R2 bucket); without them everything else works and photo upload says it is not set up.
 
 ## Run with Docker
 
 Needs Docker Desktop (or Docker Engine + Compose v2). Starts Postgres, applies the schema, seeds the admin, runs the app and a 15-minute reminders cron.
 
-1. Copy `.env.example` to `.env` and fill in at least `SESSION_SECRET` and `SEED_ADMIN_PASSWORD` (plus `CRON_SECRET`, Cloudinary and VAPID keys if you use them). `DATABASE_URL` / `DIRECT_URL` are ignored; the containers use the bundled database.
+1. Copy `.env.example` to `.env` and fill in at least `SESSION_SECRET` and `SEED_ADMIN_PASSWORD` (plus `CRON_SECRET`, R2 and VAPID keys if you use them). `DATABASE_URL` / `DIRECT_URL` are ignored; the containers use the bundled database.
 2. Start:
    ```
    docker compose up -d --build

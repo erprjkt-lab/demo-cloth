@@ -6,7 +6,7 @@ import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutline
 import { Button, Image, Popover, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, FieldLines, PageHeader, useNewFromLink, useRun } from "@/components/ui";
-import { fmtDate, thumb } from "@/lib/format";
+import { fmtDate } from "@/lib/format";
 import type { MasterOption } from "@/lib/masters";
 import { deleteCatalog, setCatalogDispatched } from "./actions";
 import { CatalogDrawer, type CatalogInput } from "./CatalogDrawer";
@@ -41,17 +41,25 @@ export function CatalogsClient({
       key: "image",
       width: 72,
       // Hover shows it bigger; a click (or tap on a phone) opens it full screen, without opening the catalogue.
+      // Full screen swipes through all the catalogue's photos.
       render: (_, r) =>
-        r.photo ? (
+        r.photos[0] ? (
           <Popover
             placement="right"
             mouseEnterDelay={0.2}
             styles={{ container: { padding: 6 } }}
-            // eslint-disable-next-line @next/next/no-img-element -- already a sized thumbnail
-            content={<img src={thumb(r.photo.url, 640)} alt={r.name} style={{ display: "block", width: 280, maxHeight: 360, objectFit: "contain", borderRadius: 6 }} />}
+            // eslint-disable-next-line @next/next/no-img-element -- a plain hover preview
+            content={<img src={r.photos[0].url} alt={r.name} style={{ display: "block", width: 280, maxHeight: 360, objectFit: "contain", borderRadius: 6 }} />}
           >
-            <span onClick={(e) => e.stopPropagation()} style={{ display: "inline-block", cursor: "zoom-in" }}>
-              <Image src={thumb(r.photo.url, 160)} preview={{ src: r.photo.url }} width={44} height={44} style={{ objectFit: "cover", borderRadius: 8 }} alt={r.name} />
+            <span onClick={(e) => e.stopPropagation()} style={{ position: "relative", display: "inline-block", cursor: "zoom-in" }}>
+              <Image.PreviewGroup items={r.photos.map((p) => p.url)}>
+                <Image src={r.photos[0].url} width={44} height={44} style={{ objectFit: "cover", borderRadius: 8 }} alt={r.name} />
+              </Image.PreviewGroup>
+              {r.photos.length > 1 && (
+                <span style={{ position: "absolute", right: -4, bottom: -4, minWidth: 18, padding: "0 4px", borderRadius: 9, background: "#0F172A", color: "#fff", fontSize: 11, lineHeight: "18px", textAlign: "center", pointerEvents: "none" }}>
+                  {r.photos.length}
+                </span>
+              )}
             </span>
           </Popover>
         ) : (
