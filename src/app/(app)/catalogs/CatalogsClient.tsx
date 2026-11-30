@@ -5,7 +5,7 @@ import Link from "next/link";
 import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import { Button, Image, Popover, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, PageHeader, useNewFromLink, useRun } from "@/components/ui";
+import { DataTable, FieldLines, PageHeader, useNewFromLink, useRun } from "@/components/ui";
 import { fmtDate, thumb } from "@/lib/format";
 import type { MasterOption } from "@/lib/masters";
 import { deleteCatalog, setCatalogDispatched } from "./actions";
@@ -106,8 +106,13 @@ export function CatalogsClient({
               <div style={{ fontSize: 16, fontWeight: 600 }}>
                 {r.name} {r.volume}
               </div>
-              <div style={{ fontSize: 14, color: "#475569" }}>
-                {r.typeName} · {r.designCount} designs
+              <div style={{ marginTop: 4 }}>
+                <FieldLines
+                  items={[
+                    ["Type", r.typeName],
+                    ["Designs", r.designCount],
+                  ]}
+                />
               </div>
             </div>
           </div>

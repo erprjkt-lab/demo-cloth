@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
-import { Alert, App, Button, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
+import { Alert, App, Button, Card, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, Due, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
+import { DataTable, Due, FieldLines, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
 import { downloadChallan } from "@/lib/download";
 import { fmtDate, fmtDateTime, thumb } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
@@ -105,6 +105,7 @@ export function JobsClient({
   initialTab,
   jobbers,
   catalogs,
+  detailId,
 }: {
   rows: JobRow[];
   role: Role;
@@ -115,8 +116,11 @@ export function JobsClient({
   initialTab?: string;
   jobbers: Option[];
   catalogs: Option[];
+  /** Render one job as its own page (/jobs/[id]) instead of the list. */
+  detailId?: string;
 }) {
   const run = useRun();
+  const router = useRouter();
   const { desktop } = useScreen();
   const office = role !== "JOBBER";
   const canApprove = office && perms.includes("approve");
@@ -252,9 +256,7 @@ export function JobsClient({
           <span style={{ fontSize: office ? 15 : 16, fontWeight: 600 }}>
             <Ledger>{jobNo(r.no)}</Ledger>
           </span>
-          <span style={muted}>
-            {[r.catalog, office ? r.jobber : r.pieces ? `${n(r.pieces)} pcs` : null].filter(Boolean).join(" · ") || "—"}
-          </span>
+          <FieldLines items={[["Catalogue", r.catalog ?? "—"], office ? ["Jobber", r.jobber] : ["Pieces", r.pieces ? `${n(r.pieces)} pcs` : "—"]]} />
           <span style={{ fontSize: 14 }}>
             <JobStatusDot status={r.status} size={7} />
           </span>
@@ -274,6 +276,10 @@ export function JobsClient({
 
   return (
     <>
+      {detailId ? (
+        <PageHeader title="Job details" breadcrumbs={[{ label: office ? "Job Work" : "My Jobs", href: "/jobs" }, { label: "Job details" }]} />
+      ) : (
+        <>
       <PageHeader
         title={office ? "Job Work" : "My Jobs"}
         subtitle={office ? "Work given to jobbers and where each job stands" : "Tap the button when each step is done"}
@@ -298,6 +304,8 @@ export function JobsClient({
         onOpen={(r) => setViewingId(r.id)}
         mobileRow={mobileRow}
       />
+        </>
+      )}
 
       <Drawer
         title={editing ? `Edit ${jobNo(editing.no)}` : "Edit job"}
@@ -371,7 +379,8 @@ export function JobsClient({
       </Drawer>
 
       <JobViewDrawer
-        job={viewing}
+        job={detailId ? (rows.find((r) => r.id === detailId) ?? null) : viewing}
+        asPage={!!detailId}
         role={role}
         canModify={perms.includes("modify")}
         canApprove={canApprove}
@@ -380,6 +389,7 @@ export function JobsClient({
         onReceive={() => viewing && setQcJob(viewing)}
         onEdit={() => viewing && openForm(viewing)}
         onClose={() => {
+          if (detailId) return router.push("/jobs"); // e.g. after deleting it
           setViewingId(null);
           // Drop ?view= so a reload or a copied link doesn't reopen the drawer. replaceState (not
           // router.replace) only edits the address bar: no refetch, no new history entry.
@@ -398,6 +408,7 @@ export function JobsClient({
 
 function JobViewDrawer({
   job,
+  asPage,
   role,
   canModify,
   canApprove,
@@ -408,6 +419,8 @@ function JobViewDrawer({
   onClose,
 }: {
   job: JobRow | null;
+  /** On its own page: a card instead of a drawer, no close button. */
+  asPage?: boolean;
   role: Role;
   canModify: boolean;
   canApprove: boolean;
@@ -506,14 +519,8 @@ function JobViewDrawer({
       ]
     : [];
 
-  return (
-    <Drawer
-      open={!!job}
-      onClose={onClose}
-      size={useDrawerSize(520)}
-      closable={false}
-      styles={{ header: { display: "none" }, body: { padding: 0 }, footer: { padding: `12px ${pad}px calc(12px + env(safe-area-inset-bottom))` } }}
-      footer={
+  const drawerSize = useDrawerSize(520);
+  const footer =
         job &&
         main && (
           <div style={{ display: "flex", gap: 10 }}>
@@ -530,9 +537,9 @@ function JobViewDrawer({
                 </Button>
               ))}
           </div>
-        )
-      }
-    >
+        );
+  const content = (
+    <>
       {job && (
         <>
           <div style={{ padding: `${phone ? 20 : 24}px 12px 18px ${pad}px`, display: "flex", alignItems: "flex-start", gap: 12, borderBottom: "1px solid #EEF2F6" }}>
@@ -545,7 +552,9 @@ function JobViewDrawer({
                 <JobStatusDot status={job.status} label={turn ? `${JOB_STATUS[job.status].label} · ${turn}` : undefined} />
               </span>
             </div>
-            <Button type="text" aria-label="Close" style={{ width: 44, height: 44 }} icon={<CloseOutlined style={{ color: "#475569" }} />} onClick={onClose} />
+            {!asPage && (
+              <Button type="text" aria-label="Close" style={{ width: 44, height: 44 }} icon={<CloseOutlined style={{ color: "#475569" }} />} onClick={onClose} />
+            )}
           </div>
 
           {/* Every action in view at the top, not tucked in a menu. */}
@@ -747,6 +756,26 @@ function JobViewDrawer({
           </Modal>
         </>
       )}
+    </>
+  );
+
+  if (asPage)
+    return job ? (
+      <Card styles={{ body: { padding: 0 } }} style={{ maxWidth: 860 }}>
+        {content}
+        {footer && <div style={{ padding: `12px ${pad}px`, borderTop: "1px solid #EEF2F6" }}>{footer}</div>}
+      </Card>
+    ) : null;
+  return (
+    <Drawer
+      open={!!job}
+      onClose={onClose}
+      size={drawerSize}
+      closable={false}
+      styles={{ header: { display: "none" }, body: { padding: 0 }, footer: { padding: `12px ${pad}px calc(12px + env(safe-area-inset-bottom))` } }}
+      footer={footer}
+    >
+      {content}
     </Drawer>
   );
 }

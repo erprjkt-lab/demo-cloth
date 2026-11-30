@@ -19,7 +19,12 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
         orderBy: { no: "desc" },
         include: {
           catalog: { select: { name: true, volume: true } },
-          qcs: { orderBy: { createdAt: "desc" }, take: 1, select: { receivedPieces: true, rejectedPieces: true, missingPieces: true } },
+          qcs: { orderBy: { createdAt: "desc" }, take: 1, select: { receivedPieces: true } },
+          // What the job is: the parts given out and their meters (Top 200 m, Pant 100 m).
+          challans: {
+            where: { deletedAt: null },
+            select: { lines: { select: { part: { select: { name: true, sort: true } }, lumps: { select: { meters: true } } } } },
+          },
         },
       },
     },
@@ -46,15 +51,23 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
       jobs={jobs.map((j) => ({
         id: j.id,
         no: j.no,
-        title: j.title,
         catalog: j.catalog ? `${j.catalog.name} ${j.catalog.volume ?? ""}`.trim() : null,
         pieces: j.pieces,
-        dueDate: j.dueDate?.toISOString().slice(0, 10) ?? null,
         status: j.status,
         received: j.qcs[0]?.receivedPieces ?? null,
-        rejected: j.qcs[0]?.rejectedPieces ?? null,
-        notReceived: j.qcs[0]?.missingPieces ?? null,
+        work: workOf(j.challans.flatMap((c) => c.lines)),
       }))}
     />
   );
+}
+
+/** Meters per part across a job's fabric lines, in Masters order: [{ part: "Top", meters: "200.00" }, …]. */
+function workOf(lines: { part: { name: string; sort: number }; lumps: { meters: { toString(): string } }[] }[]) {
+  const byPart = new Map<string, { sort: number; meters: string[] }>();
+  for (const l of lines) {
+    const p = byPart.get(l.part.name) ?? { sort: l.part.sort, meters: [] };
+    p.meters.push(...l.lumps.map((x) => x.meters.toString()));
+    byPart.set(l.part.name, p);
+  }
+  return [...byPart].sort((a, b) => a[1].sort - b[1].sort).map(([part, p]) => ({ part, meters: sumMeters(p.meters) }));
 }

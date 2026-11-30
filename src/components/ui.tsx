@@ -193,6 +193,23 @@ export function RowActions({ actions }: { actions: RowAction[] }) {
   );
 }
 
+/**
+ * Phone list rows: one field per line, a grey label on the left and the value on the right
+ * (never several fields run together on one line). A field without a label takes the whole line.
+ */
+export function FieldLines({ items }: { items: [React.ReactNode, React.ReactNode][] }) {
+  return (
+    <div style={{ display: "grid", gridTemplateColumns: "max-content minmax(0, 1fr)", columnGap: 12, rowGap: 3, fontSize: 14 }}>
+      {items.map(([label, value], i) => (
+        <Fragment key={i}>
+          {label ? <span style={{ color: "#64748B" }}>{label}</span> : null}
+          <span style={{ color: "#0F172A", fontWeight: 500, minWidth: 0, overflowWrap: "anywhere", gridColumn: label ? undefined : "1 / -1" }}>{value}</span>
+        </Fragment>
+      ))}
+    </div>
+  );
+}
+
 /** Underline tabs used as the list filter (All · Drafts · …), with counts. */
 export function TabFilter<K extends string>({
   value,
@@ -358,19 +375,11 @@ export function DataTable<T extends object>({
         : ((value ?? "—") as React.ReactNode);
     };
     const generic = (r: T, i: number) => (
-      <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
         <div style={{ fontSize: 16, fontWeight: 600 }}>
           {cell(plain[0], r, i)}
         </div>
-        <div style={{ fontSize: 14, color: "#475569" }}>
-          {plain.slice(1).map((c, ci) => (
-            <Fragment key={String(c.key ?? c.dataIndex ?? ci)}>
-              {ci > 0 && " · "}
-              {c.title ? <span>{c.title as React.ReactNode} </span> : null}
-              <span style={{ color: "#334155" }}>{cell(c, r, i)}</span>
-            </Fragment>
-          ))}
-        </div>
+        <FieldLines items={plain.slice(1).map((c) => [c.title as React.ReactNode, cell(c, r, i)])} />
       </div>
     );
     const keyOf = (r: T, i: number) =>

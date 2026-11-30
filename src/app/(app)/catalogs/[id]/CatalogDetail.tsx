@@ -150,6 +150,24 @@ export function CatalogDetail({
                     })),
                     { title: "Total (m)", dataIndex: "total", align: "right", render: (m) => <b><Ledger>{m}</Ledger></b> },
                   ]}
+                  // Phone: the design, then one line per part it has out ("Top  105.00 m · Mukesh"), then the total.
+                  mobileRow={(h) => (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <span style={{ fontSize: 16, fontWeight: 600 }}>{h.design}</span>
+                      {parts
+                        .filter((p) => h.cells[p.id])
+                        .map((p) => (
+                          <span key={p.id} style={{ fontSize: 14, color: "#334155" }}>
+                            <b style={{ fontWeight: 700, color: "#0F172A" }}>{p.name}</b>{" "}
+                            <span style={{ fontVariantNumeric: "tabular-nums" }}>{h.cells[p.id].m} m</span>{" "}
+                            <span style={{ color: "#475569" }}>· {h.cells[p.id].jobber}</span>
+                          </span>
+                        ))}
+                      <span style={{ fontSize: 14, paddingTop: 4, borderTop: "1px dashed #E2E8F0" }}>
+                        <b style={{ fontWeight: 700 }}>Total</b> <Ledger>{h.total} m</Ledger>
+                      </span>
+                    </div>
+                  )}
                 />
               ),
             },
