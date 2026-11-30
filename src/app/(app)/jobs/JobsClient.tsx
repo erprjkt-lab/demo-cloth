@@ -481,9 +481,16 @@ function JobViewDrawer({
         office &&
           job.status !== "DRAFT" && {
             key: "challan",
-            label: "Download challan",
+            label: "Download challan (with our header)",
             icon: <DownloadOutlined />,
             onClick: () => downloadChallan(job.id).catch((e: Error) => message.error(e.message)),
+          },
+        office &&
+          job.status !== "DRAFT" && {
+            key: "challan-printed",
+            label: "Download challan (printed paper)",
+            icon: <DownloadOutlined />,
+            onClick: () => downloadChallan(job.id, "printed").catch((e: Error) => message.error(e.message)),
           },
         canTransfer && TRANSFERABLE.includes(job.status) && { key: "transfer", label: "Transfer to another jobber", icon: <SwapOutlined />, href: `/transfers?job=${job.id}` },
         // Corrections only after approval; a draft leaves Draft only by being approved.
