@@ -34,10 +34,10 @@ const NAV: { key: string; module: ModuleKey; label: string; jobberLabel?: string
   { key: "/", module: "dashboard", label: "Dashboard", icon: <DashboardOutlined /> },
   { key: "/jobs", module: "jobs", label: "Job Work", jobberLabel: "My Jobs", icon: <ScissorOutlined /> },
   { key: "/catalogs", module: "catalogs", label: "Catalogues", icon: <BookOutlined /> },
-  { key: "/catalogs/dispatched", module: "catalogs", label: "Dispatched", icon: <SendOutlined /> },
   { key: "/jobbers", module: "jobbers", label: "Jobbers", icon: <TeamOutlined /> },
   { key: "/transfers", module: "transfers", label: "Transfers", icon: <SwapOutlined /> },
   { key: "/tasks", module: "tasks", label: "Tasks", jobberLabel: "My Tasks", icon: <CheckSquareOutlined /> },
+  { key: "/catalogs/dispatched", module: "catalogs", label: "Dispatched", icon: <SendOutlined /> },
   { key: "/admin/masters", module: "masters", label: "Masters", icon: <AppstoreOutlined /> },
   { key: "/admin/permissions", module: "permissions", label: "Permissions", icon: <SafetyCertificateOutlined /> },
 ];

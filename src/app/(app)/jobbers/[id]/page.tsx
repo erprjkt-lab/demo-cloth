@@ -23,7 +23,7 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
           // What the job is: the parts given out and their meters (Top 200 m, Pant 100 m).
           challans: {
             where: { deletedAt: null },
-            select: { lines: { select: { part: { select: { name: true, sort: true } }, lumps: { select: { meters: true } } } } },
+            select: { date: true, lines: { select: { part: { select: { name: true, sort: true } }, lumps: { select: { meters: true } } } } },
           },
         },
       },
@@ -51,6 +51,7 @@ export default async function JobberPage({ params }: { params: Promise<{ id: str
       jobs={jobs.map((j) => ({
         id: j.id,
         no: j.no,
+        date: j.challans[0]?.date ?? j.createdAt, // the Date on the job form (also on the challan)
         catalog: j.catalog ? `${j.catalog.name} ${j.catalog.volume ?? ""}`.trim() : null,
         pieces: j.pieces,
         status: j.status,

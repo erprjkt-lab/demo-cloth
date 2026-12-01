@@ -5,13 +5,24 @@ import Link from "next/link";
 import { DeleteOutlined, EditOutlined, EyeOutlined, PictureOutlined, PlusOutlined, RollbackOutlined, SendOutlined } from "@ant-design/icons";
 import { Button, Image, Popover, Tag, Tooltip } from "antd";
 import type { TableColumnsType } from "antd";
-import { DataTable, FieldLines, PageHeader, useNewFromLink, useRun } from "@/components/ui";
+import { DataTable, FieldLines, Ledger, PageHeader, useNewFromLink, useRun } from "@/components/ui";
 import { fmtDate } from "@/lib/format";
 import type { MasterOption } from "@/lib/masters";
 import { deleteCatalog, setCatalogDispatched } from "./actions";
 import { CatalogDrawer, type CatalogInput } from "./CatalogDrawer";
 
 type Row = CatalogInput & { designCount: number; totalPieces: number | null; updatedAt: Date; dispatchedAt: Date | null };
+
+const n = (v: number) => v.toLocaleString("en-IN");
+/** "1 design × 100 pcs = 100": designs × pieces per design = total. */
+const pieces = (r: Row) =>
+  r.piecesPerDesign === null || r.totalPieces === null ? (
+    "—"
+  ) : (
+    <Ledger>
+      {n(r.designCount)} design{r.designCount === 1 ? "" : "s"} × {n(r.piecesPerDesign)} pcs = <b>{n(r.totalPieces)}</b>
+    </Ledger>
+  );
 
 export function CatalogsClient({
   dispatched,
@@ -80,7 +91,9 @@ export function CatalogsClient({
       ),
     },
     { title: "Type", dataIndex: "typeName", render: (t: string) => <Tag>{t}</Tag> },
-    { title: "Designs", dataIndex: "designCount", align: "right" },
+    // Dispatched shows the designs inside Pieces ("1 design × 100 pcs = 100").
+    { title: "Designs", dataIndex: "designCount", align: "right", hidden: dispatched },
+    { title: "Pieces", key: "pieces", hidden: !dispatched, render: (_, r) => pieces(r) },
     { title: "Fabric", dataIndex: "fabric", responsive: ["xl"], render: (v) => v ?? "—" },
     dispatched
       ? { title: "Dispatched", dataIndex: "dispatchedAt", responsive: ["lg"], render: (d) => fmtDate(new Date(d)) }
@@ -118,7 +131,7 @@ export function CatalogsClient({
                 <FieldLines
                   items={[
                     ["Type", r.typeName],
-                    ["Designs", r.designCount],
+                    dispatched ? ["Pieces", pieces(r)] : ["Designs", r.designCount],
                   ]}
                 />
               </div>
