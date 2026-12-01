@@ -4,7 +4,7 @@ import { challanPdf } from "@/lib/challan-pdf";
 import { jobNo } from "@/lib/jobs";
 import { can } from "@/lib/permissions";
 
-// The job's delivery challan as an A4 PDF download (drawn by lib/challan-pdf.ts).
+// The job's delivery challan as an A4 PDF (drawn by lib/challan-pdf.ts).
 // ?paper=printed: for the pre-printed letterhead pad (no header, top 4 inches left blank).
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const printed = new URL(req.url).searchParams.get("paper") === "printed";
@@ -49,6 +49,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   }, { printed });
   const name = `${jobNo(job.no)}-challan${printed ? "-printed-paper" : ""}.pdf`;
   return new Response(new Uint8Array(bytes), {
-    headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store" },
+    // inline: opened in a tab it shows in the PDF viewer; the download buttons save it under this name anyway.
+    headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${name}"`, "Cache-Control": "no-store" },
   });
 }

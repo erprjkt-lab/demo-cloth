@@ -1,5 +1,5 @@
 // The logo for server-side drawing (challan PDF, app icons), as base64 JPEG so it is always bundled.
-// Made from the client's logo PDF; the same pictures are in public/brand/ for the web pages.
+// Made from the client's logo PDF; the full logo is also in public/brand/ for the web pages.
 // Regenerate both together if the logo changes.
 
 /** Full logo, 480 px wide, white background. */

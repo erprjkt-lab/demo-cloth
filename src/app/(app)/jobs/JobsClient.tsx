@@ -8,7 +8,7 @@ import { CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryO
 import { Alert, App, Button, Card, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, FieldLines, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
-import { downloadChallan } from "@/lib/download";
+import { challanUrl } from "@/lib/download";
 import { fmtDate, fmtDateTime } from "@/lib/format";
 import { FONT_DISPLAY } from "@/lib/theme";
 import {
@@ -433,7 +433,7 @@ function JobViewDrawer({
 }) {
   const run = useRun();
   const router = useRouter();
-  const { modal, message } = App.useApp();
+  const { modal } = App.useApp();
   const { phone } = useScreen();
   const office = role !== "JOBBER";
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -483,14 +483,16 @@ function JobViewDrawer({
             key: "challan",
             label: "Download challan (with our header)",
             icon: <DownloadOutlined />,
-            onClick: () => downloadChallan(job.id).catch((e: Error) => message.error(e.message)),
+            href: challanUrl(job.id),
+            target: "_blank",
           },
         office &&
           job.status !== "DRAFT" && {
             key: "challan-printed",
             label: "Download challan (printed paper)",
             icon: <DownloadOutlined />,
-            onClick: () => downloadChallan(job.id, "printed").catch((e: Error) => message.error(e.message)),
+            href: challanUrl(job.id, "printed"),
+            target: "_blank",
           },
         canTransfer && TRANSFERABLE.includes(job.status) && { key: "transfer", label: "Transfer to another jobber", icon: <SwapOutlined />, href: `/transfers?job=${job.id}` },
         // Corrections only after approval; a draft leaves Draft only by being approved.
@@ -580,7 +582,10 @@ function JobViewDrawer({
                   style={{ fontSize: 13 }}
                   icon={m.icon}
                   danger={"danger" in m && m.danger}
-                  onClick={() => ("href" in m && m.href ? router.push(m.href) : "onClick" in m && m.onClick?.())}
+                  // The challan PDF: a real link to a new tab, so the app stays open (on iPhone too).
+                  href={"target" in m ? m.href : undefined}
+                  target={"target" in m ? m.target : undefined}
+                  onClick={"target" in m ? undefined : () => ("href" in m && m.href ? router.push(m.href) : "onClick" in m && m.onClick?.())}
                 >
                   {m.label}
                 </Button>
