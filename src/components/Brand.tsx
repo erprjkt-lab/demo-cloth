@@ -1,20 +1,28 @@
-// The one place that names the business: a "YE" monogram and the name.
-export const BRAND = { name: "Yash", accent: "Enterprise", tagline: "Job Challan ERP", monogram: "YE" };
+// The one place that names the business and shows its logo (public/brand/: the full logo and the feather mark).
+export const BRAND = { name: "Yash", accent: "Enterprise", tagline: "Job Challan ERP" };
 
-/** Sky monogram. On the navy sidebar it sits on a soft sky tile; `solid` puts it on navy for white surfaces. */
+/**
+ * The peacock-feather mark on a white tile, for small spots (login).
+ * `solid`: on a white surface, so the tile gets a hairline border to stand out.
+ */
 export function BrandMark({ size = 32, solid = false }: { size?: number; solid?: boolean }) {
   return (
     <div
-      className="flex shrink-0 items-center justify-center font-display font-bold text-[#7dd3fc]"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.38,
-        borderRadius: size * 0.28,
-        background: solid ? "#0B132B" : "rgba(56,189,248,0.14)",
-      }}
+      className="flex shrink-0 items-center justify-center overflow-hidden bg-white"
+      style={{ width: size, height: size, borderRadius: size * 0.26, border: solid ? "1px solid #E2E8F0" : undefined }}
     >
-      {BRAND.monogram}
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small static file; next/image adds nothing here */}
+      <img src="/brand/mark.jpg" alt="" width={size} height={size} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+    </div>
+  );
+}
+
+/** The full logo on a white card (it is drawn for a white background). height: of the logo itself. */
+export function BrandLogo({ height = 56, pad = 8 }: { height?: number; pad?: number }) {
+  return (
+    <div className="inline-flex shrink-0 bg-white" style={{ padding: pad, borderRadius: 12, boxShadow: "0 1px 2px rgba(15,23,42,0.08)" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element -- a small static file; next/image adds nothing here */}
+      <img src="/brand/logo.jpg" alt="Radhika Lifestyle" height={height} width={Math.round((height * 720) / 662)} style={{ height, width: "auto", display: "block" }} />
     </div>
   );
 }
