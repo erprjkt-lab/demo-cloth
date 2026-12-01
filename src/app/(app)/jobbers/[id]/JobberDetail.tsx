@@ -7,6 +7,7 @@ import { EditOutlined } from "@ant-design/icons";
 import { Button, Card, Descriptions, Tabs } from "antd";
 import { DataTable, FieldLines, JobStatusDot, Ledger, PageHeader } from "@/components/ui";
 import { ChallanTable } from "@/components/ChallanTable";
+import { fmtDate } from "@/lib/format";
 import { jobNo, type JobStatus } from "@/lib/jobs";
 import type { ChallanRow } from "@/lib/rows";
 import { JobberDrawer, type Jobber } from "../JobberDrawer";
@@ -14,6 +15,8 @@ import { JobberDrawer, type Jobber } from "../JobberDrawer";
 type Job = {
   id: string;
   no: number;
+  /** The job card's date (the Date on the job form). */
+  date: Date;
   catalog: string | null;
   pieces: number | null;
   status: JobStatus;
@@ -102,6 +105,7 @@ export function JobberDetail({
                   searchPlaceholder="Search job"
                   columns={[
                     { title: "Job No", dataIndex: "no", render: (no, j) => <Link href={`/jobs/${j.id}`}><Ledger>{jobNo(no)}</Ledger></Link> },
+                    { title: "Date", dataIndex: "date", render: (d: Date) => fmtDate(new Date(d)) },
                     { title: "Catalogue", dataIndex: "catalog", render: (v) => v ?? "—" },
                     // Each part on its own line: "Top 200.00 m".
                     { title: "Work", key: "work", render: (_, j) => workLines(j.work) },
@@ -120,6 +124,7 @@ export function JobberDetail({
                       </div>
                       <FieldLines
                         items={[
+                          ["Date", fmtDate(new Date(j.date))],
                           ["Catalogue", <b key="c" style={{ fontWeight: 700 }}>{j.catalog ?? "—"}</b>],
                           ["Pieces sent", j.pieces ? j.pieces.toLocaleString("en-IN") : "—"],
                           ["Received", j.received !== null ? j.received.toLocaleString("en-IN") : "—"],

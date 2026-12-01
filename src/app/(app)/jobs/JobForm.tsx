@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { DeleteOutlined, DownOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Col, DatePicker, Divider, Dropdown, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
@@ -10,9 +10,10 @@ import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
 import { challanUrl, type ChallanPaper } from "@/lib/download";
 import { today } from "@/lib/format";
+import { jobNo, type JobStatus } from "@/lib/jobs";
 import { estimatePieces, MAX_LUMPS_PER_LINE, piecesFrom, sumMeters } from "@/lib/validation";
 import { addDesign } from "../catalogs/actions";
-import { approveJob, createJob } from "./actions";
+import { approveJob, createJob, updateJob } from "./actions";
 
 type Catalog = {
   id: string;
@@ -24,9 +25,28 @@ type Catalog = {
   perPiece: Record<string, string>;
 };
 type Line = { key: number; designId?: string; partId?: string; lumps: string[] };
+/** A job being edited, with its fabric. Dates as YYYY-MM-DD. */
+type EditJob = {
+  id: string;
+  no: number;
+  status: JobStatus;
+  jobberId: string;
+  catalogId: string | null;
+  pieces: number | null;
+  dueDate: string | null;
+  notes: string;
+  date: string | null;
+  fabricDetail: string;
+  photo: Photo;
+  lines: { designId: string; partId: string; lumps: string[] }[];
+};
 
-/** New job: the job itself plus the fabric that goes with it (catalogue, colour/part lines, lumps). */
+/**
+ * New job: the job itself plus the fabric that goes with it (catalogue, colour/part lines, lumps).
+ * With `job`, the same form edits that job: everything but the jobber (that is a transfer).
+ */
 export function JobForm({
+  job,
   jobbers,
   catalogs,
   parts,
@@ -35,6 +55,7 @@ export function JobForm({
   canAddCatalog,
   canAddDesign,
 }: {
+  job?: EditJob;
   jobbers: { id: string; name: string }[];
   /** Garment parts from Masters (Top, Pant, …). */
   parts: MasterOption[];
@@ -47,19 +68,20 @@ export function JobForm({
   canAddDesign: boolean;
 }) {
   const router = useRouter();
+  const path = usePathname();
   const { message } = App.useApp();
   const nextKey = useRef(1);
   const newLine = (): Line => ({ key: nextKey.current++, partId: parts.find((p) => p.isActive)?.id, lumps: [""] });
 
-  const [date, setDate] = useState(today);
-  const [jobberId, setJobberId] = useState<string>();
-  const [catalogId, setCatalogId] = useState<string>();
-  const [fabricDetail, setFabricDetail] = useState("");
-  const [pieces, setPieces] = useState<number | null>(null);
-  const [dueDate, setDueDate] = useState<string | null>(null);
-  const [notes, setNotes] = useState("");
-  const [photo, setPhoto] = useState<Photo>(null);
-  const [lines, setLines] = useState<Line[]>(() => [newLine()]);
+  const [date, setDate] = useState(job?.date ?? today);
+  const [jobberId, setJobberId] = useState(job?.jobberId);
+  const [catalogId, setCatalogId] = useState(job?.catalogId ?? undefined);
+  const [fabricDetail, setFabricDetail] = useState(job?.fabricDetail ?? "");
+  const [pieces, setPieces] = useState<number | null>(job?.pieces ?? null);
+  const [dueDate, setDueDate] = useState<string | null>(job?.dueDate ?? null);
+  const [notes, setNotes] = useState(job?.notes ?? "");
+  const [photo, setPhoto] = useState<Photo>(job?.photo ?? null);
+  const [lines, setLines] = useState<Line[]>(() => (job?.lines.length ? job.lines.map((l) => ({ ...l, key: nextKey.current++ })) : [newLine()]));
   const [focus, setFocus] = useState("");
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
@@ -72,8 +94,11 @@ export function JobForm({
   const [designPhotoBusy, setDesignPhotoBusy] = useState(false);
   const [designError, setDesignError] = useState("");
   const [savingDesign, setSavingDesign] = useState(false);
-  // challan = approve, open the challan PDF in a new tab, then back to the Job Work list.
-  const [mode, setMode] = useState<"draft" | "approve" | "challan">("draft");
+  // save = save only (a new job stays a draft); challan = approve, open the challan PDF in a new tab,
+  // then back to the Job Work list.
+  const [mode, setMode] = useState<"save" | "approve" | "challan">("save");
+  // Approving is offered for new jobs and drafts; an approved job just saves.
+  const draft = !job || job.status === "DRAFT";
 
   const catalog = cats.find((c) => c.id === catalogId);
   const { phone } = useScreen();
@@ -107,7 +132,7 @@ export function JobForm({
   // Last row of a dropdown: opens that page's "new" drawer, which returns here once saved or closed.
   const addNew = (label: string, hrefOrAction: string | (() => void)) =>
     function AddNewFooter(menu: React.ReactElement) {
-      const go = typeof hrefOrAction === "string" ? () => router.push(`${hrefOrAction}?new=1&back=/jobs/new`) : hrefOrAction;
+      const go = typeof hrefOrAction === "string" ? () => router.push(`${hrefOrAction}?new=1&back=${path}`) : hrefOrAction;
       return (
         <>
           {menu}
@@ -137,7 +162,7 @@ export function JobForm({
     setDesignFor(null);
   }
 
-  function submit(m: "draft" | "approve" | "challan", paper: ChallanPaper = "plain") {
+  function submit(m: "save" | "approve" | "challan", paper: ChallanPaper = "plain") {
     setError("");
     setMode(m);
     // The challan opens in a new tab. Open it now, during the click: browsers block tabs opened after the save.
@@ -148,7 +173,7 @@ export function JobForm({
       setError(msg);
     };
     start(async () => {
-      const res = await createJob({
+      const input = {
         pieces,
         dueDate,
         notes,
@@ -160,12 +185,16 @@ export function JobForm({
         designPhotoId: photo?.publicId ?? null,
         // Blank lump boxes are ignored; the server recomputes everything anyway.
         lines: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: l.lumps.filter((m) => m.trim()) })),
-      });
+      };
+      const res = job ? await updateJob(job.id, input) : await createJob(input);
       if (res.error) return fail(res.error);
       // Saved as a draft either way; approving is its own step so a failed approval keeps the draft.
-      const approved = m === "draft" ? {} : await approveJob(res.id!);
+      const approved = m === "save" ? {} : await approveJob(res.id!);
       if (approved.error) return fail(`Saved as a draft, but not approved: ${approved.error}`);
-      if (m !== "challan") return router.push(`/jobs?view=${res.id}`);
+      if (m !== "challan") {
+        if (job) message.success("Job updated");
+        return router.push(`/jobs?view=${res.id}`);
+      }
       if (tab) {
         tab.location.href = new URL(challanUrl(res.id!, paper), location.href).href;
         message.success("Job approved; challan opened in a new tab");
@@ -180,13 +209,19 @@ export function JobForm({
   return (
     <>
       <PageHeader
-        title="New job"
+        title={job ? `Edit ${jobNo(job.no)}` : "New job"}
         subtitle={
-          canApprove
-            ? "Work and fabric given to a jobber. A draft stays with the office; approve it to assign the jobber."
-            : "Work and fabric given to a jobber. Saved as a draft; an admin approves it before it reaches the jobber."
+          job
+            ? "Change anything except the jobber. To give the work to another jobber, use Transfer."
+            : canApprove
+              ? "Work and fabric given to a jobber. A draft stays with the office; approve it to assign the jobber."
+              : "Work and fabric given to a jobber. Saved as a draft; an admin approves it before it reaches the jobber."
         }
-        breadcrumbs={[{ label: "Job Work", href: "/jobs" }, { label: "New job" }]}
+        breadcrumbs={
+          job
+            ? [{ label: "Job Work", href: "/jobs" }, { label: jobNo(job.no), href: `/jobs/${job.id}` }, { label: "Edit" }]
+            : [{ label: "Job Work", href: "/jobs" }, { label: "New job" }]
+        }
       />
 
       <Card style={{ marginBottom: 16 }}>
@@ -216,11 +251,12 @@ export function JobForm({
               </Form.Item>
             </Col>
             <Col xs={24} md={12}>
-              <Form.Item label="Jobber" required>
+              <Form.Item label="Jobber" required extra={job ? "To give this job to another jobber, use Transfer." : undefined}>
                 <Select
                   showSearch
                   optionFilterProp="label"
                   placeholder="Select jobber"
+                  disabled={!!job}
                   value={jobberId}
                   onChange={setJobberId}
                   options={jobbers.map((j) => ({ value: j.id, label: j.name }))}
@@ -420,15 +456,15 @@ export function JobForm({
           </Button>
         )}
         <Button
-          type={canApprove ? "default" : "primary"}
-          loading={pending && mode === "draft"}
+          type={canApprove && draft ? "default" : "primary"}
+          loading={pending && mode === "save"}
           disabled={pending}
-          onClick={() => submit("draft")}
+          onClick={() => submit("save")}
           style={{ height: 48, paddingInline: phone ? 12 : 20, fontSize: 15, flex: phone ? 1 : undefined }}
         >
-          {phone ? "Draft" : "Save as draft"}
+          {!draft ? "Save" : phone ? "Draft" : "Save as draft"}
         </Button>
-        {canApprove && (
+        {canApprove && draft && (
           <>
             <Button
               loading={pending && mode === "approve"}

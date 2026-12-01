@@ -1,17 +1,16 @@
 import { db } from "@/lib/db";
 import { jobScope, requirePerm } from "@/lib/auth";
 import { QC_ISSUE_LABEL, piecesDue } from "@/lib/jobs";
+import { getMasters } from "@/lib/masters";
 import { can } from "@/lib/permissions";
 
 /** Everything JobsClient needs: the job list, or just one job (its details page). */
 export async function loadJobs(onlyId?: string) {
   const me = await requirePerm("jobs");
   const office = me.role !== "JOBBER";
-  const canEdit = office && (can(me.perms, "jobs", "write") || can(me.perms, "jobs", "modify"));
 
   // ponytail: newest 500 jobs; move filtering to the server once there are more.
-  const [jobs, jobbers, catalogs] = await Promise.all([
-    db.jobWork.findMany({
+  const jobs = await db.jobWork.findMany({
       where: { deletedAt: null, ...jobScope(me), ...(onlyId ? { id: onlyId } : {}) },
       orderBy: { no: "desc" },
       take: 500,
@@ -24,19 +23,12 @@ export async function loadJobs(onlyId?: string) {
           select: { result: true, receivedPieces: true, missingPieces: true, rejectedPieces: true, issues: { select: { type: true, qty: true, note: true, resolvedAt: true } } },
         },
       },
-    }),
-    canEdit ? db.jobber.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }) : [],
-    canEdit
-      ? db.catalog.findMany({ where: { deletedAt: null }, orderBy: { updatedAt: "desc" }, select: { id: true, name: true, volume: true } })
-      : [],
-  ]);
+    });
 
   return {
       role: me.role,
       perms: me.perms.jobs ?? [],
       canTransfer: office && can(me.perms, "transfers", "write"),
-      jobbers,
-      catalogs: catalogs.map((c) => ({ id: c.id, name: `${c.name} ${c.volume ?? ""}`.trim() })),
       rows: jobs.map((j) => {
         // Earlier QC rounds (before a rework): what they accepted counts towards "received".
         const [last, ...older] = j.qcs;
@@ -69,5 +61,33 @@ export async function loadJobs(onlyId?: string) {
         updatedAt: j.updatedAt,
         };
       }),
+  };
+}
+
+/**
+ * The job form's dropdowns: jobbers, catalogues still in work (plus `keepCatalogId`, the job's own,
+ * even once dispatched or deleted) and the garment parts.
+ */
+export async function loadJobFormOptions(keepCatalogId?: string | null) {
+  const [jobbers, catalogs, parts] = await Promise.all([
+    db.jobber.findMany({ where: { deletedAt: null }, orderBy: { name: "asc" }, select: { id: true, name: true } }),
+    db.catalog.findMany({
+      where: { OR: [{ deletedAt: null, dispatchedAt: null }, ...(keepCatalogId ? [{ id: keepCatalogId }] : [])] },
+      orderBy: { updatedAt: "desc" },
+      select: {
+        id: true,
+        name: true,
+        volume: true,
+        fabric: true,
+        perPiece: { select: { partId: true, meters: true } },
+        designs: { orderBy: { colourName: "asc" }, select: { id: true, colourName: true } },
+      },
+    }),
+    getMasters("PART"),
+  ]);
+  return {
+    jobbers,
+    catalogs: catalogs.map(({ perPiece, ...c }) => ({ ...c, perPiece: Object.fromEntries(perPiece.map((p) => [p.partId, p.meters.toString()])) })),
+    parts,
   };
 }

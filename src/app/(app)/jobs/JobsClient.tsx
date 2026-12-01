@@ -3,9 +3,8 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import dayjs from "dayjs";
 import { CloseOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, HistoryOutlined, SwapOutlined } from "@ant-design/icons";
-import { Alert, App, Button, Card, DatePicker, Drawer, Form, Image, Input, InputNumber, Modal, Popconfirm, Select, Space, Timeline } from "antd";
+import { Alert, App, Button, Card, Drawer, Image, Input, Modal, Popconfirm, Select, Space, Timeline } from "antd";
 import type { TableColumnsType } from "antd";
 import { DataTable, Due, FieldLines, JobStatusDot, Ledger, PageHeader, StatusDot, TabFilter, useDrawerSize, useRun, useScreen } from "@/components/ui";
 import { challanUrl } from "@/lib/download";
@@ -26,12 +25,11 @@ import {
 } from "@/lib/jobs";
 import type { Action } from "@/lib/permissions";
 import { sumMeters } from "@/lib/validation";
-import { approveJob, deleteJob, getJobDetail, saveJob, setFabricPhoto, setJobStatus } from "./actions";
+import { approveJob, deleteJob, getJobDetail, setFabricPhoto, setJobStatus } from "./actions";
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { QcModal } from "./QcModal";
 
 type Role = "ADMIN" | "STAFF" | "JOBBER";
-type Option = { id: string; name: string };
 export type JobRow = {
   id: string;
   no: number;
@@ -104,8 +102,6 @@ export function JobsClient({
   canTransfer,
   initialViewId,
   initialTab,
-  jobbers,
-  catalogs,
   detailId,
 }: {
   rows: JobRow[];
@@ -115,8 +111,6 @@ export function JobsClient({
   initialViewId?: string;
   /** From the dashboard links (?tab=drafts). */
   initialTab?: string;
-  jobbers: Option[];
-  catalogs: Option[];
   /** Render one job as its own page (/jobs/[id]) instead of the list. */
   detailId?: string;
 }) {
@@ -128,16 +122,15 @@ export function JobsClient({
   // Everything is listed by default, completed jobs included; the tabs narrow it down.
   const [tab, setTab] = useState<Tab>(initialTab && initialTab in IN_TAB ? (initialTab as Tab) : office ? "all" : "todo");
   const [qcJob, setQcJob] = useState<JobRow | null>(null);
-  const [editing, setEditing] = useState<JobRow>(); // new jobs have their own page (/jobs/new)
   const [viewingId, setViewingId] = useState<string | null>(null);
   // Always the latest row, so a refresh after an action updates the open drawer too.
   const viewing = rows.find((r) => r.id === viewingId) ?? null;
+  // The job in view: the open drawer's, or this page's on a job's own page.
+  const shown = detailId ? (rows.find((r) => r.id === detailId) ?? null) : viewing;
   // Opened after hydration (a drawer rendered open on the server wouldn't match the client).
   useEffect(() => {
     if (initialViewId) setViewingId(initialViewId);
   }, [initialViewId]);
-  const [form] = Form.useForm();
-  const [saving, setSaving] = useState<"draft" | "approve" | null>(null);
 
   const tabs: { key: Tab; label: string }[] = office
     ? [
@@ -185,26 +178,6 @@ export function JobsClient({
       </span>
     );
   };
-
-  function openForm(row: JobRow) {
-    form.resetFields();
-    form.setFieldsValue({ ...row, dueDate: row.dueDate ? dayjs(row.dueDate) : null });
-    setEditing(row);
-  }
-
-  /** Saves the edit; on a draft, "approve" also assigns it to the jobber right away. */
-  async function submit(mode: "draft" | "approve") {
-    if (!editing) return;
-    const v = await form.validateFields();
-    setSaving(mode);
-    const res = await saveJob(editing.id, { ...v, dueDate: v.dueDate ? v.dueDate.format("YYYY-MM-DD") : null });
-    const ok =
-      res.error || mode === "draft"
-        ? await run(Promise.resolve(res), "Job updated")
-        : await run(approveJob(res.id!), "Job approved and assigned to the jobber");
-    setSaving(null);
-    if (ok) setEditing(undefined);
-  }
 
   const jobCell = (r: JobRow) => (
     <div style={{ minWidth: 160, maxWidth: 320 }}>
@@ -308,87 +281,16 @@ export function JobsClient({
         </>
       )}
 
-      <Drawer
-        title={editing ? `Edit ${jobNo(editing.no)}` : "Edit job"}
-        open={!!editing}
-        onClose={() => setEditing(undefined)}
-        size={useDrawerSize(520)}
-        footer={
-          <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
-            <Button onClick={() => setEditing(undefined)}>Cancel</Button>
-            {editing && editing.status !== "DRAFT" ? (
-              <Button type="primary" loading={saving === "draft"} onClick={() => submit("draft")}>
-                Save
-              </Button>
-            ) : (
-              <>
-                <Button type={canApprove ? "default" : "primary"} loading={saving === "draft"} disabled={!!saving} onClick={() => submit("draft")}>
-                  Save as draft
-                </Button>
-                {canApprove && (
-                  <Button type="primary" loading={saving === "approve"} disabled={!!saving} onClick={() => submit("approve")}>
-                    Save & approve
-                  </Button>
-                )}
-              </>
-            )}
-          </div>
-        }
-      >
-        {editing?.status === "DRAFT" && (
-          <p style={{ ...muted, fontSize: 14, marginTop: 0, marginBottom: 20 }}>
-            {canApprove
-              ? "A draft stays with the office. Approve it to assign it: the jobber is notified and can start."
-              : "This is saved as a draft. An admin approves it before it reaches the jobber."}
-          </p>
-        )}
-        <Form form={form} layout="vertical" requiredMark="optional">
-          <Form.Item
-            name="jobberId"
-            label="Jobber"
-            rules={[{ required: true, message: "Pick a jobber" }]}
-            extra={editing && editing.status !== "DRAFT" ? "Already assigned. Use Transfer to move it to another jobber." : undefined}
-          >
-            <Select
-              showSearch
-              optionFilterProp="label"
-              placeholder="Select jobber"
-              disabled={!!editing && editing.status !== "DRAFT"}
-              options={jobbers.map((j) => ({ value: j.id, label: j.name }))}
-            />
-          </Form.Item>
-          <Form.Item name="catalogId" label="Catalogue" extra={editing?.challans ? "The fabric lines are from this catalogue." : undefined}>
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              placeholder="Select catalogue"
-              disabled={!!editing?.challans}
-              options={catalogs.map((c) => ({ value: c.id, label: c.name }))}
-            />
-          </Form.Item>
-          <Form.Item name="pieces" label="Pieces">
-            <InputNumber min={1} style={{ width: "100%" }} placeholder="e.g. 1000" inputMode="numeric" />
-          </Form.Item>
-          <Form.Item name="dueDate" label="Due date">
-            <DatePicker style={{ width: "100%" }} format="DD MMM YYYY" inputReadOnly />
-          </Form.Item>
-          <Form.Item name="notes" label="Remarks">
-            <Input.TextArea rows={3} />
-          </Form.Item>
-        </Form>
-      </Drawer>
-
       <JobViewDrawer
-        job={detailId ? (rows.find((r) => r.id === detailId) ?? null) : viewing}
+        job={shown}
         asPage={!!detailId}
         role={role}
         canModify={perms.includes("modify")}
         canApprove={canApprove}
         canDelete={perms.includes("delete")}
         canTransfer={canTransfer}
-        onReceive={() => viewing && setQcJob(viewing)}
-        onEdit={() => viewing && openForm(viewing)}
+        onReceive={() => shown && setQcJob(shown)}
+        onEdit={() => shown && router.push(`/jobs/${shown.id}/edit`)}
         onClose={() => {
           if (detailId) return router.push("/jobs"); // e.g. after deleting it
           setViewingId(null);

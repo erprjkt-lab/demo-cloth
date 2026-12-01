@@ -7,7 +7,7 @@ import { jobScope, requirePerm } from "@/lib/auth";
 import { canSetStatus, JOB_STATUS, JOB_STEPS, jobNo, piecesDue, QC_ISSUE_LABEL, QC_RESULT, type JobStatus } from "@/lib/jobs";
 import { pushToJobber, pushToUser } from "@/lib/push";
 import { activeMasters } from "@/lib/masters";
-import { firstError, jobWorkSchema, newJobSchema, photoSchema, qcSchema, sumMeters } from "@/lib/validation";
+import { firstError, newJobSchema, photoSchema, qcSchema, sumMeters } from "@/lib/validation";
 
 type Result = { error?: string };
 const toDate = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
@@ -23,15 +23,10 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
   if (!parsed.success) return { error: firstError(parsed.error) };
   const { title, pieces, dueDate, notes, date, lines, ...fabric } = parsed.data;
 
-  const [jobber, catalog] = await Promise.all([
-    db.jobber.findFirst({ where: { id: fabric.jobberId, deletedAt: null } }),
-    db.catalog.findFirst({ where: { id: fabric.catalogId, deletedAt: null }, include: { designs: { select: { id: true } } } }),
-  ]);
+  const [jobber, checked] = await Promise.all([db.jobber.findFirst({ where: { id: fabric.jobberId, deletedAt: null } }), checkFabric(fabric.catalogId, lines)]);
   if (!jobber) return { error: "Jobber not found" };
-  if (!catalog) return { error: "Catalogue not found" };
-  const designIds = new Set(catalog.designs.map((d) => d.id));
-  if (!lines.every((l) => designIds.has(l.designId))) return { error: "A design does not belong to this catalogue" };
-  if (!(await activeMasters("PART", lines.map((l) => l.partId)))) return { error: "Pick a part from the list on every line" };
+  if ("error" in checked) return checked;
+  const { catalog } = checked;
 
   // No totals are stored; they are always summed from lumps.
   const job = await db.jobWork.create({
@@ -66,39 +61,76 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
   return { id: job.id };
 }
 
-/** Edits the job's own fields. The fabric lines are fixed once saved. */
-export async function saveJob(id: string, input: unknown): Promise<Result & { id?: string }> {
+/**
+ * Edits a job and its fabric: dates, catalogue, pieces, fabric detail, photo, remarks and the lines and
+ * lumps (replaced as a whole). Not the jobber: moving the fabric to someone else is a transfer.
+ */
+export async function updateJob(id: string, input: unknown): Promise<Result & { id?: string }> {
   const me = await requirePerm("jobs", "modify");
   if (me.role === "JOBBER") return { error: "Jobbers can only update the status of their jobs" };
-  const parsed = jobWorkSchema.safeParse(input);
+  const parsed = newJobSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
-  const { dueDate, title, ...data } = parsed.data;
+  const { pieces, dueDate, notes, date, lines, catalogId, fabricDetail, designPhotoUrl, designPhotoId } = parsed.data;
 
-  if (!(await db.jobber.findFirst({ where: { id: data.jobberId, deletedAt: null } }))) return { error: "Jobber not found" };
-  if (data.catalogId && !(await db.catalog.findFirst({ where: { id: data.catalogId, deletedAt: null } }))) {
-    return { error: "Catalogue not found" };
-  }
-
-  const job = await db.jobWork.findFirst({ where: { id, deletedAt: null }, include: { _count: { select: { challans: { where: { deletedAt: null } } } } } });
+  const job = await db.jobWork.findFirst({
+    where: { id, deletedAt: null },
+    select: {
+      jobberId: true,
+      catalogId: true,
+      challans: { where: { deletedAt: null }, orderBy: { no: "asc" }, take: 1, select: { id: true, lines: { select: { partId: true } } } },
+    },
+  });
   if (!job) return { error: "Job not found" };
-  // Once assigned, the fabric is with that jobber: moving it is a transfer, with its own history.
-  if (job.status !== "DRAFT" && job.jobberId !== data.jobberId) {
-    return { error: "This job is already assigned. Use Job Transfer to move it to another jobber." };
-  }
-  if (job._count.challans && data.catalogId !== job.catalogId) return { error: "The fabric lines are from this catalogue, so it can't be changed" };
+  const current = job.challans[0];
+  // A part switched off in Masters may stay on the lines that already had it, and the job may keep its
+  // catalogue even if that has since been deleted.
+  const checked = await checkFabric(catalogId, lines, current?.lines.map((l) => l.partId), job.catalogId);
+  if ("error" in checked) return checked;
+  const { catalog } = checked;
 
+  const fabric = {
+    date: toDate(date)!,
+    catalogId,
+    fabricDetail,
+    designPhotoUrl,
+    designPhotoId,
+    lines: {
+      create: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: { create: l.lumps.map((meters, i) => ({ seq: i + 1, meters })) } })),
+    },
+  };
+  // One nested write, so the job and its fabric change together or not at all.
   await db.jobWork.update({
     where: { id },
     data: {
-      ...data,
-      ...(title ? { title } : {}), // the form no longer edits it; keep what's stored
+      title: `${catalog.name} ${catalog.volume ?? ""}`.trim(),
+      catalogId,
+      pieces,
+      notes,
       dueDate: toDate(dueDate),
-      // A draft's fabric hasn't left yet: it goes to whichever jobber the draft now names.
-      challans: { updateMany: { where: { deletedAt: null }, data: { jobberId: data.jobberId } } },
+      challans: current
+        ? { update: { where: { id: current.id }, data: { ...fabric, lines: { deleteMany: {}, ...fabric.lines } } } }
+        : { create: { ...fabric, jobberId: job.jobberId, createdById: me.id } },
     },
   });
   revalidatePath("/jobs");
   return { id };
+}
+
+/**
+ * The catalogue exists (or is `keepCatalog`, even if deleted), every line's design is from it, and every
+ * part is active (or in `keepParts`).
+ */
+async function checkFabric(catalogId: string, lines: { designId: string; partId: string }[], keepParts: string[] = [], keepCatalog?: string | null) {
+  const catalog = await db.catalog.findFirst({
+    where: { id: catalogId, ...(catalogId === keepCatalog ? {} : { deletedAt: null }) },
+    include: { designs: { select: { id: true } } },
+  });
+  if (!catalog) return { error: "Catalogue not found" };
+  const designIds = new Set(catalog.designs.map((d) => d.id));
+  if (!lines.every((l) => designIds.has(l.designId))) return { error: "A design does not belong to this catalogue" };
+  const newParts = lines.map((l) => l.partId).filter((p) => !keepParts.includes(p));
+  if (!(await activeMasters("PART", newParts))) return { error: "Pick a part from the list on every line" };
+  return { catalog };
 }
 
 /** Draft → Assigned: the job appears on the jobber's phone and they are notified. */
