@@ -1,4 +1,5 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from "pdf-lib";
+import { LOGO_JPG } from "@/lib/brand-images";
 import { COMPANY } from "@/lib/company";
 import { fmtDate } from "@/lib/format";
 import { jobNo } from "@/lib/jobs";
@@ -36,6 +37,7 @@ export async function challanPdf(job: ChallanJob, { printed = false } = {}): Pro
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   const catalog = job.catalog;
   const j = job.jobber;
+  let logo: PDFImage | undefined; // embedded once, on first use
 
   for (const c of job.challans) {
     const d = new Doc(pdf, font, bold, jobNo(job.no), printed ? H - PRINTED_TOP : H - M);
@@ -44,7 +46,7 @@ export async function challanPdf(job: ChallanJob, { printed = false } = {}): Pro
       .map((l) => ({ title: `${l.design} ${l.part}`, lumps: l.lumps, total: sumMeters(l.lumps) }));
     const all = lines.flatMap((l) => l.lumps);
 
-    if (!printed) letterhead(d);
+    if (!printed) letterhead(d, (logo ??= await pdf.embedJpg(Buffer.from(LOGO_JPG, "base64"))));
 
     // Title band.
     d.page.drawRectangle({ x: M, y: d.y - 20, width: W - 2 * M, height: 20, color: ACCENT });
@@ -167,22 +169,26 @@ const INK = rgb(0.06, 0.09, 0.16);
 const GREY = rgb(0.36, 0.4, 0.47);
 const LINE = rgb(0.8, 0.83, 0.87);
 const HEAD_BG = rgb(0.97, 0.96, 0.97);
-const ACCENT = rgb(0.5, 0.11, 0.25); // maroon, like the printed challan pad
+const ACCENT = rgb(0.165, 0.192, 0.4); // the logo's navy
 const WHITE = rgb(1, 1, 1);
 /** after: extra space below the line. */
 type Line = { t: string; size: number; bold?: boolean; color?: ReturnType<typeof rgb>; after?: number };
 
-/** The business: name, address and contacts on the left, GST on the right, a maroon rule under it. */
-function letterhead(d: Doc) {
+/** The business: name, address and contacts on the left, GST on the right, a navy rule under it. */
+function letterhead(d: Doc, logo: PDFImage) {
   const top = H - M;
-  // ponytail: no logo yet; when it arrives, embed it at the left and shift this block right.
-  d.text(COMPANY.name, M, top - 17, 19, true, ACCENT);
-  d.text(COMPANY.address.join(" "), M, top - 31, 9, false, GREY);
+  // The logo on the left (0.8 inch tall), the business beside it.
+  const lh = 58;
+  const lw = (lh * logo.width) / logo.height;
+  d.page.drawImage(logo, { x: M, y: top - lh + 2, width: lw, height: lh });
+  const x = M + lw + 12;
+  d.text(COMPANY.name, x, top - 19, 19, true, ACCENT);
+  d.text(COMPANY.address.join(" "), x, top - 34, 9, false, GREY);
   const contacts = COMPANY.contacts.map((c) => `${c.name}: ${c.phone}`).join("    ");
-  d.text(contacts, M, top - 43, 9, true);
+  d.text(contacts, x, top - 47, 9, true);
   const gst = `GSTIN: ${COMPANY.gstNo}`;
   d.text(gst, W - M - d.width(gst, 9.5, true), top - 10, 9.5, true, ACCENT);
-  const ruleY = top - 51;
+  const ruleY = top - lh - 4;
   d.page.drawLine({ start: { x: M, y: ruleY }, end: { x: W - M, y: ruleY }, thickness: 2, color: ACCENT });
   d.y = ruleY - 9;
 }

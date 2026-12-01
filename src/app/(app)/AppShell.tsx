@@ -20,7 +20,7 @@ import {
 } from "@ant-design/icons";
 import { Avatar, Button, Drawer, Dropdown, Layout, Menu } from "antd";
 import type { MenuProps } from "antd";
-import { BRAND, BrandMark } from "@/components/Brand";
+import { BRAND, BrandLogo } from "@/components/Brand";
 import { useScreen } from "@/components/ui";
 import { can, type ModuleKey, type PermMap } from "@/lib/permissions";
 import { FONT_DISPLAY, SIDEBAR_BG } from "@/lib/theme";
@@ -103,7 +103,7 @@ export function AppShell({
 
   const brand = (compact: boolean) => (
     <div style={{ height: 64, display: "flex", alignItems: "center", justifyContent: compact ? "center" : "flex-start", gap: 10, padding: compact ? 0 : "0 20px", flexShrink: 0 }}>
-      <BrandMark size={compact ? 36 : 30} />
+      <BrandLogo height={40} pad={3} />
       {!compact && (
         <span style={{ fontFamily: FONT_DISPLAY, fontSize: 16, fontWeight: 700, color: "#FFFFFF", whiteSpace: "nowrap" }}>
           {BRAND.name} {BRAND.accent}
@@ -196,7 +196,7 @@ export function AppShell({
           {phone && (
             <>
               <Button type="text" aria-label="Open menu" style={{ width: 44, height: 44 }} icon={<MenuOutlined style={{ fontSize: 20 }} />} onClick={() => setNavOpen(true)} />
-              <BrandMark size={32} solid />
+              <BrandLogo height={42} pad={0} />
             </>
           )}
           <span style={{ flex: 1 }} />

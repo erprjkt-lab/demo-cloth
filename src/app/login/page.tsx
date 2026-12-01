@@ -12,7 +12,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Alert } from "antd";
-import { BRAND, BrandMark, BrandName } from "@/components/Brand";
+import { BRAND, BrandLogo, BrandMark, BrandName } from "@/components/Brand";
 import { login } from "./actions";
 import "./login.css";
 
@@ -39,8 +39,8 @@ export default function LoginPage() {
         <section className="cf-part-brand" aria-label={`${BRAND.name} ${BRAND.accent}`}>
           <div className="cf-brand-top">
             <div className="cf-brand-header-row">
-              <div className="flex items-center gap-2.5">
-                <BrandMark size={40} />
+              <div className="flex items-center gap-3">
+                <BrandLogo height={72} pad={8} />
                 <BrandName />
               </div>
               <div className="cf-status-pill">
@@ -79,8 +79,8 @@ export default function LoginPage() {
         <section className="cf-part-auth" aria-label="Sign in">
           <div className="cf-auth-top-glow" />
           <div className="cf-mobile-brand-row">
-            <div className="flex items-center gap-2">
-              <BrandMark size={36} solid />
+            <div className="flex items-center gap-3">
+              <BrandLogo height={56} pad={4} />
               <BrandName dark={false} />
             </div>
           </div>
