@@ -12,7 +12,7 @@ import {
   UserOutlined,
 } from "@ant-design/icons";
 import { Alert } from "antd";
-import { BRAND, BrandLogo, BrandMark, BrandName } from "@/components/Brand";
+import { BRAND, BrandLogo, BrandName } from "@/components/Brand";
 import { login } from "./actions";
 import "./login.css";
 
@@ -89,9 +89,6 @@ export default function LoginPage() {
             <div>
               <h2 className="cf-auth-title">Sign In</h2>
               <p className="cf-auth-subtitle">Enter your user ID and password to continue</p>
-            </div>
-            <div className="cf-auth-mark-box">
-              <BrandMark size={44} solid />
             </div>
           </header>
 

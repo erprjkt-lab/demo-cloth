@@ -8,7 +8,7 @@ import { Alert, App, Button, Card, Col, DatePicker, Divider, Dropdown, Form, Inp
 import { PhotoInput, type Photo } from "@/components/PhotoInput";
 import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
-import { downloadChallan, type ChallanPaper } from "@/lib/download";
+import { challanUrl, type ChallanPaper } from "@/lib/download";
 import { today } from "@/lib/format";
 import { estimatePieces, MAX_LUMPS_PER_LINE, piecesFrom, sumMeters } from "@/lib/validation";
 import { addDesign } from "../catalogs/actions";
@@ -72,7 +72,7 @@ export function JobForm({
   const [designPhotoBusy, setDesignPhotoBusy] = useState(false);
   const [designError, setDesignError] = useState("");
   const [savingDesign, setSavingDesign] = useState(false);
-  // challan = approve, download the challan PDF, then back to the Job Work list.
+  // challan = approve, open the challan PDF in a new tab, then back to the Job Work list.
   const [mode, setMode] = useState<"draft" | "approve" | "challan">("draft");
 
   const catalog = cats.find((c) => c.id === catalogId);
@@ -140,6 +140,13 @@ export function JobForm({
   function submit(m: "draft" | "approve" | "challan", paper: ChallanPaper = "plain") {
     setError("");
     setMode(m);
+    // The challan opens in a new tab. Open it now, during the click: browsers block tabs opened after the save.
+    const tab = m === "challan" ? window.open("", "_blank") : null;
+    tab?.document.write("Preparing the challan…");
+    const fail = (msg: string) => {
+      tab?.close();
+      setError(msg);
+    };
     start(async () => {
       const res = await createJob({
         pieces,
@@ -154,20 +161,19 @@ export function JobForm({
         // Blank lump boxes are ignored; the server recomputes everything anyway.
         lines: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: l.lumps.filter((m) => m.trim()) })),
       });
-      if (res.error) return setError(res.error);
+      if (res.error) return fail(res.error);
       // Saved as a draft either way; approving is its own step so a failed approval keeps the draft.
       const approved = m === "draft" ? {} : await approveJob(res.id!);
-      if (approved.error) return setError(`Saved as a draft, but not approved: ${approved.error}`);
+      if (approved.error) return fail(`Saved as a draft, but not approved: ${approved.error}`);
       if (m !== "challan") return router.push(`/jobs?view=${res.id}`);
-      try {
-        await downloadChallan(res.id!, paper);
-        message.success("Job approved; challan downloaded");
-        router.push("/jobs");
-      } catch (e) {
-        // Approved either way: open the job, where "Download challan" can try again.
-        message.error(`Job approved, but ${(e as Error).message.toLowerCase()}`);
-        router.push(`/jobs?view=${res.id}`);
+      if (tab) {
+        tab.location.href = new URL(challanUrl(res.id!, paper), location.href).href;
+        message.success("Job approved; challan opened in a new tab");
+        return router.push("/jobs");
       }
+      // The browser blocked the new tab: open the job, whose challan buttons are plain links.
+      message.warning("Job approved. Open the challan from here.");
+      router.push(`/jobs?view=${res.id}`);
     });
   }
 

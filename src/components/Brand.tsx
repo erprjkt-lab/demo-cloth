@@ -1,21 +1,5 @@
-// The one place that names the business and shows its logo (public/brand/: the full logo and the feather mark).
+// The one place that names the business and shows its logo (public/brand/logo.jpg).
 export const BRAND = { name: "Yash", accent: "Enterprise", tagline: "Job Challan ERP" };
-
-/**
- * The peacock-feather mark on a white tile, for small spots (login).
- * `solid`: on a white surface, so the tile gets a hairline border to stand out.
- */
-export function BrandMark({ size = 32, solid = false }: { size?: number; solid?: boolean }) {
-  return (
-    <div
-      className="flex shrink-0 items-center justify-center overflow-hidden bg-white"
-      style={{ width: size, height: size, borderRadius: size * 0.26, border: solid ? "1px solid #E2E8F0" : undefined }}
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element -- a small static file; next/image adds nothing here */}
-      <img src="/brand/mark.jpg" alt="" width={size} height={size} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
-    </div>
-  );
-}
 
 /** The full logo on a white card (it is drawn for a white background). height: of the logo itself. */
 export function BrandLogo({ height = 56, pad = 8 }: { height?: number; pad?: number }) {
