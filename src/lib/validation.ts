@@ -114,8 +114,8 @@ export const challanSchema = z.object({
   catalogId: z.string().min(1, "Pick a catalogue"),
   fabricDetail: opt(200),
   remarks: opt(500),
-  designPhotoUrl: photoUrl.nullish().transform((v) => v ?? null),
-  designPhotoId: optId,
+  /** Design photos, in display order. */
+  photos: z.array(photoSchema).max(30, "Up to 30 photos").default([]),
   lines: z
     .array(
       z.object({

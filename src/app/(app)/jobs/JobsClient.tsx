@@ -25,8 +25,8 @@ import {
 } from "@/lib/jobs";
 import type { Action } from "@/lib/permissions";
 import { sumMeters } from "@/lib/validation";
-import { approveJob, deleteJob, getJobDetail, setFabricPhoto, setJobStatus } from "./actions";
-import { PhotoInput, type Photo } from "@/components/PhotoInput";
+import { approveJob, deleteJob, getJobDetail, setFabricPhotos, setJobStatus } from "./actions";
+import { PhotosInput, type ListPhoto } from "@/components/PhotoInput";
 import { QcModal } from "./QcModal";
 
 type Role = "ADMIN" | "STAFF" | "JOBBER";
@@ -344,9 +344,9 @@ function JobViewDrawer({
   const [newStatus, setNewStatus] = useState<JobStatus>();
   const [note, setNote] = useState("");
 
-  async function changePhoto(challanId: string, photo: Photo) {
-    if (await run(setFabricPhoto(challanId, photo), photo ? "Photo saved" : "Photo removed"))
-      setDetail((d) => d && { ...d, fabric: d.fabric.map((f) => (f.id === challanId ? { ...f, photo } : f)) });
+  async function changePhotos(challanId: string, photos: ListPhoto[]) {
+    if (await run(setFabricPhotos(challanId, photos), "Photos saved"))
+      setDetail((d) => d && { ...d, fabric: d.fabric.map((f) => (f.id === challanId ? { ...f, photos } : f)) });
   }
 
   // Reload whenever a different job (or a new status of the same job) is shown.
@@ -572,17 +572,21 @@ function JobViewDrawer({
                       </div>
                     ))}
                     {f.remarks && <span style={{ fontSize: 14, color: "#475569", paddingTop: 8 }}>{f.remarks}</span>}
-                    {/* Office users can add, change or remove the photo here; jobbers just see it. */}
+                    {/* Office users can add or remove photos here; jobbers just see them. */}
                     {office && canModify ? (
                       <div style={{ paddingTop: 10 }}>
-                        <div style={{ ...muted, paddingBottom: 6 }}>Design photo</div>
-                        <PhotoInput value={f.photo} onChange={(p) => changePhoto(f.id, p)} />
+                        <div style={{ ...muted, paddingBottom: 6 }}>Design photos</div>
+                        <PhotosInput value={f.photos} onChange={(p) => changePhotos(f.id, p)} />
                       </div>
                     ) : (
-                      f.photo && (
-                        <div style={{ paddingTop: 8 }}>
-                          <Image src={f.photo.url} width={160} alt="Design" />
-                        </div>
+                      f.photos.length > 0 && (
+                        <Image.PreviewGroup>
+                          <div style={{ paddingTop: 8, display: "flex", flexWrap: "wrap", gap: 8 }}>
+                            {f.photos.map((p) => (
+                              <Image key={p.url} src={p.url} width={160} alt="Design" />
+                            ))}
+                          </div>
+                        </Image.PreviewGroup>
                       )
                     )}
                   </div>

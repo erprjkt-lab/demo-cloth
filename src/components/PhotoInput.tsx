@@ -101,8 +101,8 @@ export function PhotoInput({ value = null, onChange, onBusy }: { value?: Photo; 
   );
 }
 
-/** Several photos (gallery picks can be multiple). The first one is the thumbnail. Form.Item child. */
-export function PhotosInput({ value = [], onChange }: { value?: ListPhoto[]; onChange?: (p: ListPhoto[]) => void }) {
+/** Several photos (gallery picks can be multiple). The first one is the thumbnail. Form.Item child. onBusy: uploads started / finished. */
+export function PhotosInput({ value = [], onChange, onBusy }: { value?: ListPhoto[]; onChange?: (p: ListPhoto[]) => void; onBusy?: (busy: boolean) => void }) {
   // Uploads finish one at a time; keep the latest list so none is lost.
   const latest = useRef(value);
   latest.current = value;
@@ -110,7 +110,7 @@ export function PhotosInput({ value = [], onChange }: { value?: ListPhoto[]; onC
     latest.current = p;
     onChange?.(p);
   };
-  const { inputs, buttons, errorBox } = usePicker((p) => set([...latest.current, p]), true);
+  const { inputs, buttons, errorBox } = usePicker((p) => set([...latest.current, p]), true, onBusy);
   return (
     <div>
       {inputs}

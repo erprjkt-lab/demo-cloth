@@ -30,8 +30,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
         select: {
           date: true,
           fabricDetail: true,
-          designPhotoUrl: true,
-          designPhotoId: true,
+          photos: { orderBy: { sort: "asc" }, select: { url: true, publicId: true } },
           lines: { orderBy: { id: "asc" }, select: { designId: true, partId: true, lumps: { orderBy: { seq: "asc" }, select: { meters: true } } } },
         },
       },
@@ -58,7 +57,7 @@ export default async function EditJobPage({ params }: { params: Promise<{ id: st
         notes: job.notes ?? "",
         date: iso(c?.date),
         fabricDetail: c?.fabricDetail ?? "",
-        photo: c?.designPhotoUrl ? { url: c.designPhotoUrl, publicId: c.designPhotoId ?? "" } : null,
+        photos: c?.photos ?? [],
         lines: (c?.lines ?? []).map((l) => ({ designId: l.designId, partId: l.partId, lumps: l.lumps.map((x) => x.meters.toString()) })),
       }}
     />

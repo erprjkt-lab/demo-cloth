@@ -51,3 +51,15 @@ export async function signedPhotoUrl(key: string, seconds = 3600) {
   const signed = await b.client.sign(`${b.url(key)}?X-Amz-Expires=${seconds}`, { aws: { signQuery: true } });
   return signed.url;
 }
+
+/** The photo's bytes, or null if R2 is not set up or can't give it within 8 seconds. */
+export async function getPhoto(key: string): Promise<Uint8Array | null> {
+  const b = bucket();
+  if (!b) return null;
+  try {
+    const res = await b.client.fetch(b.url(key), { signal: AbortSignal.timeout(8000) });
+    return res.ok ? new Uint8Array(await res.arrayBuffer()) : null;
+  } catch {
+    return null;
+  }
+}
