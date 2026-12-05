@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { catalogSchema, challanSchema, estimatePieces, masterSchema, piecesFrom, qcSchema, sumMeters, taskSchema } from "../src/lib/validation";
 import { challanNo, dueLabel } from "../src/lib/format";
+import { photoGrid } from "../src/lib/challan-pdf";
 import { canSetStatus, nextStatus, piecesDue } from "../src/lib/jobs";
 import { groupHoldings } from "../src/lib/validation";
 import { can, effectivePerms } from "../src/lib/permissions";
@@ -150,3 +151,13 @@ console.log("check: qc rework pieces passed");
   assert.equal(groupHoldings([h("red", "A", { top: ["1"] }), h("blue", "A", { top: ["2"] })]).length, 2); // designs never merge
 }
 console.log("check: catalogue holdings grouping passed");
+
+// Challan photos: three columns; each photo fits its column whole; a row is as tall as its tallest photo.
+{
+  const { cw, rows } = photoGrid([4, 1, 0.75, 2], 400, 3, 10); // cw = (400 - 20) / 3
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0].items.map((f) => [f.w, f.h]), [[cw, cw / 4], [cw, cw], [cw * 0.75, cw]]);
+  assert.equal(rows[0].h, cw);
+  assert.equal(rows[1].h, cw / 2); // a row of one wide photo stays short
+  console.log("check: challan photo grid passed");
+}

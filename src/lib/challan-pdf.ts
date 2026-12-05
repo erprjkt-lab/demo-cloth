@@ -18,8 +18,10 @@ import { sumMeters } from "@/lib/validation";
 // A job's delivery challan as an A4 PDF, laid out like the printed pad: the business at the top, then the
 // jobber, job number and date, then one box per fabric (design + part) listing every lump.
 // One challan per page (long ones run on); a job with several fabric entries gets one challan each.
-// The body (title band down) prints as large as still fits the challan on one page, from SCALES; one that
-// does not fit even at the smallest runs on to more pages at that size. Letterhead and page footer keep one size.
+// The body (title band down) prints as large as still fits the challan's fabric on one page, from SCALES; one
+// that does not fit even at the smallest runs on to more pages at that size. Letterhead and page footer keep one size.
+// The design photos follow the fabric, three to a row, uncropped. Text steps down a size (to the smallest at
+// most) if that keeps the photos on one page; otherwise they run on to the next page.
 // printed: for the pre-printed letterhead pad. Our header is left out and the top 4 inches of every page
 // stay blank for the pad's own; print it at actual size (100%), not "fit to page".
 // ponytail: standard Helvetica only covers Latin text; other scripts print as "?". Embed a Unicode font if names need them.
@@ -39,12 +41,14 @@ type Challan = {
   fabricDetail: string | null;
   remarks: string | null;
   createdBy: string;
+  /** Design photos, JPEG bytes, in order. */
+  photos?: Uint8Array[];
   /** Lumps in meters, as stored ("131.5"). */
   lines: { design: string; part: string; partSort: number; lumps: string[] }[];
 };
 
-/** Body sizes tried, largest first: the 9.5pt base lump text prints at 14.3pt down to 10.5pt. */
-const SCALES = [1.5, 1.4, 1.3, 1.2, 1.1];
+/** Body sizes tried, largest first: the 9.5pt base lump text prints at 12.4pt down to 10.5pt. */
+const SCALES = [1.3, 1.2, 1.1];
 
 type Kit = { pdf: PDFDocument; font: PDFFont; bold: PDFFont; logo?: PDFImage };
 const embedKit = async (pdf: PDFDocument, logo: boolean): Promise<Kit> => ({
@@ -59,15 +63,21 @@ export async function challanPdf(job: ChallanJob, { printed = false } = {}): Pro
   pdf.setTitle(`Challan ${jobNo(job.no)}`);
   const out = await embedKit(pdf, !printed);
   const trial = await embedKit(await PDFDocument.create(), !printed); // trial runs, never saved
+  // A file that isn't a JPEG pdf-lib can read is left out rather than failing the challan.
+  const embed = async (doc: PDFDocument, photos: Uint8Array[]) =>
+    (await Promise.all(photos.map((b) => doc.embedJpg(b).catch(() => null)))).filter((i): i is PDFImage => !!i);
   for (const c of job.challans) {
-    const s = SCALES.find((s) => drawChallan(trial, job, c, printed, s) === 1) ?? SCALES.at(-1)!;
-    drawChallan(out, job, c, printed, s);
+    const photos = c.photos ?? [];
+    const onePage = (images: PDFImage[]) => SCALES.find((s) => drawChallan(trial, job, c, printed, s, images) === 1);
+    // Largest size that fits everything on one page; else the size the fabric alone fits at, photos running on.
+    const s = (photos.length ? onePage(await embed(trial.pdf, photos)) : undefined) ?? onePage([]) ?? SCALES.at(-1)!;
+    drawChallan(out, job, c, printed, s, await embed(pdf, photos));
   }
   return pdf.save();
 }
 
 /** Draws one challan with its body scaled by `s`; returns the pages it took. */
-function drawChallan(kit: Kit, job: ChallanJob, c: Challan, printed: boolean, s: number): number {
+function drawChallan(kit: Kit, job: ChallanJob, c: Challan, printed: boolean, s: number, images: PDFImage[]): number {
   const d = new Doc(kit.pdf, kit.font, kit.bold, jobNo(job.no), printed ? H - PRINTED_TOP : H - M, s);
   const j = job.jobber;
   const lines = [...c.lines]
@@ -180,8 +190,32 @@ function drawChallan(kit: Kit, job: ChallanJob, c: Challan, printed: boolean, s:
     }
   }
 
+  // Design photos, three to a row, each whole and centred in its column.
+  if (images.length) {
+    const { cw, rows } = photoGrid(images.map((i) => i.width / i.height), CW, PHOTO_COLS, GAP);
+    // The last row goes with the signatures, so they never sit alone on a page.
+    const need = (k: number) => rows[k].h + GAP + (k === rows.length - 1 ? SIGN_H : 0);
+    d.ensure(need(0) + 20);
+    d.y -= 10;
+    const label = `(${images.length} ${images.length === 1 ? "photo" : "photos"})`;
+    d.text("Design photos", L, d.y, 10.5, true);
+    d.text(label, L + d.width("Design photos", 10.5, true) + 6, d.y, 8.5, false, GREY);
+    d.y -= 9;
+    rows.forEach((row, k) => {
+      d.ensure(need(k));
+      row.items.forEach(({ i, w, h }, col) => {
+        const x = L + col * (cw + GAP) + (cw - w) / 2;
+        const y = d.y - (row.h + h) / 2;
+        d.page.drawImage(images[i], { x, y, width: w, height: h });
+        d.page.drawRectangle({ x, y, width: w, height: h, borderColor: LINE, borderWidth: 0.8 });
+      });
+      d.y -= row.h + GAP;
+    });
+    d.y -= 4;
+  }
+
   // Signatures at the foot of the last page.
-  d.ensure(62);
+  d.ensure(SIGN_H);
   const sy = d.bottom + 26;
   const sw = CW * 0.32;
   d.text(`For ${COMPANY.name}`, R - d.width(`For ${COMPANY.name}`, 10, true), sy + 26, 10, true);
@@ -229,6 +263,28 @@ function letterhead(d: Doc, logo: PDFImage) {
   const ruleY = top - lh - 4;
   d.page.drawLine({ start: { x: M, y: ruleY }, end: { x: W - M, y: ruleY }, thickness: 2, color: ACCENT });
   d.y = (ruleY - 9) / d.s;
+}
+
+const PHOTO_COLS = 3;
+const SIGN_H = 62; // the signature block at the foot of the last page
+
+/**
+ * Photos in a grid of `cols` equal columns, each fitted whole (never cropped or stretched) inside its
+ * column's width and no taller than that width. `ratios` are width / height. A row is as tall as its
+ * tallest photo, so rows of wide photos stay short.
+ */
+export function photoGrid(ratios: number[], width: number, cols: number, gap: number) {
+  const cw = (width - gap * (cols - 1)) / cols;
+  const fitted = ratios.map((r) => {
+    const w = Math.min(cw, cw * r);
+    return { w, h: w / r };
+  });
+  const rows: { h: number; items: { i: number; w: number; h: number }[] }[] = [];
+  for (let i = 0; i < fitted.length; i += cols) {
+    const items = fitted.slice(i, i + cols).map((f, k) => ({ i: i + k, ...f }));
+    rows.push({ h: Math.max(...items.map((f) => f.h)), items });
+  }
+  return { cw, rows };
 }
 
 // A fabric box: header (design part · count), lumps down `per` columns, total at the foot.

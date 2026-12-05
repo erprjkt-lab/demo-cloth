@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { challanPdf } from "@/lib/challan-pdf";
 import { jobNo } from "@/lib/jobs";
 import { can } from "@/lib/permissions";
+import { getPhoto, isPhotoKey } from "@/lib/r2";
 
 // The job's delivery challan as an A4 PDF (drawn by lib/challan-pdf.ts).
 // ?paper=printed: for the pre-printed letterhead pad (no header, top 4 inches left blank).
@@ -21,6 +22,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         orderBy: { no: "asc" },
         include: {
           createdBy: { select: { name: true } },
+          photos: { orderBy: { sort: "asc" }, select: { url: true } },
           lines: {
             include: { design: { select: { colourName: true } }, part: { select: { name: true, sort: true } }, lumps: { orderBy: { seq: "asc" }, select: { meters: true } } },
           },
@@ -31,6 +33,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!job) return new Response("Job not found", { status: 404 });
   if (!job.challans.length) return new Response("No fabric on this job, so there is no challan", { status: 404 });
 
+  // The design photos print at the foot of the challan. One that can't be loaded is left out, not the challan.
+  const photos = await Promise.all(
+    job.challans.map(async (c) => {
+      const keys = c.photos.map((p) => p.url.replace(/^\/photos\//, "")).filter(isPhotoKey);
+      return (await Promise.all(keys.map(getPhoto))).filter((b): b is Uint8Array => !!b);
+    }),
+  );
   const bytes = await challanPdf({
     no: job.no,
     pieces: job.pieces,
@@ -38,12 +47,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     notes: job.notes,
     catalog: job.catalog ? `${job.catalog.name} ${job.catalog.volume ?? ""}`.trim() : "-",
     jobber: job.jobber,
-    challans: job.challans.map((c) => ({
+    challans: job.challans.map((c, i) => ({
       no: c.no,
       date: c.date,
       fabricDetail: c.fabricDetail,
       remarks: c.remarks,
       createdBy: c.createdBy.name,
+      photos: photos[i],
       lines: c.lines.map((l) => ({ design: l.design.colourName, part: l.part.name, partSort: l.part.sort, lumps: l.lumps.map((x) => x.meters.toString()) })),
     })),
   }, { printed });
