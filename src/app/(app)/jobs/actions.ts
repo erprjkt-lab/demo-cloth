@@ -7,6 +7,7 @@ import { jobScope, requirePerm } from "@/lib/auth";
 import { canSetStatus, JOB_STATUS, JOB_STEPS, jobNo, piecesDue, QC_ISSUE_LABEL, QC_RESULT, type JobStatus } from "@/lib/jobs";
 import { pushToJobber, pushToUser } from "@/lib/push";
 import { activeMasters } from "@/lib/masters";
+import { z } from "zod";
 import { firstError, newJobSchema, photoSchema, qcSchema, sumMeters } from "@/lib/validation";
 
 type Result = { error?: string };
@@ -21,7 +22,7 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
   if (me.role === "JOBBER") return { error: "Not allowed" };
   const parsed = newJobSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
-  const { title, pieces, dueDate, notes, date, lines, ...fabric } = parsed.data;
+  const { title, pieces, dueDate, notes, date, lines, photos, ...fabric } = parsed.data;
 
   const [jobber, checked] = await Promise.all([db.jobber.findFirst({ where: { id: fabric.jobberId, deletedAt: null } }), checkFabric(fabric.catalogId, lines)]);
   if (!jobber) return { error: "Jobber not found" };
@@ -46,6 +47,7 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
           ...fabric,
           date: toDate(date)!,
           createdById: me.id,
+          photos: { create: photoRows(photos) },
           lines: {
             create: lines.map((l) => ({
               designId: l.designId,
@@ -62,7 +64,7 @@ export async function createJob(input: unknown): Promise<Result & { id?: string 
 }
 
 /**
- * Edits a job and its fabric: dates, catalogue, pieces, fabric detail, photo, remarks and the lines and
+ * Edits a job and its fabric: dates, catalogue, pieces, fabric detail, photos, remarks and the lines and
  * lumps (replaced as a whole). Not the jobber: moving the fabric to someone else is a transfer.
  */
 export async function updateJob(id: string, input: unknown): Promise<Result & { id?: string }> {
@@ -70,7 +72,7 @@ export async function updateJob(id: string, input: unknown): Promise<Result & { 
   if (me.role === "JOBBER") return { error: "Jobbers can only update the status of their jobs" };
   const parsed = newJobSchema.safeParse(input);
   if (!parsed.success) return { error: firstError(parsed.error) };
-  const { pieces, dueDate, notes, date, lines, catalogId, fabricDetail, designPhotoUrl, designPhotoId } = parsed.data;
+  const { pieces, dueDate, notes, date, lines, catalogId, fabricDetail, photos } = parsed.data;
 
   const job = await db.jobWork.findFirst({
     where: { id, deletedAt: null },
@@ -92,8 +94,7 @@ export async function updateJob(id: string, input: unknown): Promise<Result & { 
     date: toDate(date)!,
     catalogId,
     fabricDetail,
-    designPhotoUrl,
-    designPhotoId,
+    photos: { create: photoRows(photos) },
     lines: {
       create: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: { create: l.lumps.map((meters, i) => ({ seq: i + 1, meters })) } })),
     },
@@ -108,13 +109,16 @@ export async function updateJob(id: string, input: unknown): Promise<Result & { 
       notes,
       dueDate: toDate(dueDate),
       challans: current
-        ? { update: { where: { id: current.id }, data: { ...fabric, lines: { deleteMany: {}, ...fabric.lines } } } }
+        ? { update: { where: { id: current.id }, data: { ...fabric, lines: { deleteMany: {}, ...fabric.lines }, photos: { deleteMany: {}, ...fabric.photos } } } }
         : { create: { ...fabric, jobberId: job.jobberId, createdById: me.id } },
     },
   });
   revalidatePath("/jobs");
   return { id };
 }
+
+// ponytail: a removed photo stays in R2, like removed catalogue photos; add a cleanup job if storage gets tight.
+const photoRows = (photos: { url: string; publicId: string }[]) => photos.map((p, sort) => ({ url: p.url, publicId: p.publicId, sort }));
 
 /**
  * The catalogue exists (or is `keepCatalog`, even if deleted), every line's design is from it, and every
@@ -181,18 +185,15 @@ export async function setJobStatus(id: string, to: JobStatus, note?: string): Pr
   return {};
 }
 
-/** Sets, replaces or removes (null) the design photo on a job's fabric entry. */
-export async function setFabricPhoto(challanId: string, photo: unknown): Promise<Result> {
+/** Replaces the design photos on a job's fabric entry (the whole list, in order). */
+export async function setFabricPhotos(challanId: string, photos: unknown): Promise<Result> {
   const me = await requirePerm("jobs", "modify");
   if (me.role === "JOBBER") return { error: "Not allowed" };
-  const parsed = photoSchema.nullable().safeParse(photo);
+  const parsed = z.array(photoSchema).max(30, "Up to 30 photos").safeParse(photos);
   if (!parsed.success) return { error: "Photo upload looks broken. Remove it and add it again." };
-  // ponytail: the replaced file stays in R2, like removed catalogue photos.
-  const r = await db.challan.updateMany({
-    where: { id: challanId, deletedAt: null },
-    data: { designPhotoUrl: parsed.data?.url ?? null, designPhotoId: parsed.data?.publicId ?? null },
-  });
-  if (r.count !== 1) return { error: "Job not found" };
+  const challan = await db.challan.findFirst({ where: { id: challanId, deletedAt: null }, select: { id: true } });
+  if (!challan) return { error: "Job not found" };
+  await db.challan.update({ where: { id: challanId }, data: { photos: { deleteMany: {}, create: photoRows(parsed.data) } } });
   revalidatePath("/jobs");
   return {};
 }
@@ -220,8 +221,7 @@ export async function getJobDetail(id: string) {
           date: true,
           fabricDetail: true,
           remarks: true,
-          designPhotoUrl: true,
-          designPhotoId: true,
+          photos: { orderBy: { sort: "asc" }, select: { url: true, publicId: true } },
           lines: {
             select: {
               id: true,
@@ -253,7 +253,7 @@ export async function getJobDetail(id: string) {
       date: c.date,
       fabricDetail: c.fabricDetail,
       remarks: c.remarks,
-      photo: c.designPhotoUrl ? { url: c.designPhotoUrl, publicId: c.designPhotoId ?? "" } : null,
+      photos: c.photos,
       lines: [...c.lines]
         .sort((a, b) => a.design.colourName.localeCompare(b.design.colourName) || a.part.sort - b.part.sort)
         .map((l) => {

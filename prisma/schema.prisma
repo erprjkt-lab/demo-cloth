@@ -209,6 +209,7 @@ model Challan {
   catalog         Catalog       @relation(fields: [catalogId], references: [id])
   fabricDetail    String?
   remarks         String?
+  /// Old single design photo, copied into `photos` by migration; no longer read or written. Drop once production runs that code.
   designPhotoUrl  String?
   designPhotoId   String?
   status          ChallanStatus @default(OPEN)
@@ -221,12 +222,26 @@ model Challan {
   createdAt       DateTime      @default(now())
 
   lines     ChallanLine[]
+  photos    ChallanPhoto[]
   transfers Transfer[]
   tasks     Task[]
 
   @@index([jobberId])
   @@index([catalogId])
   @@index([jobWorkId])
+}
+
+/// A job's design photos (on its fabric entry), in order.
+model ChallanPhoto {
+  id        String   @id @default(cuid())
+  challanId String
+  challan   Challan  @relation(fields: [challanId], references: [id], onDelete: Cascade)
+  url       String
+  publicId  String
+  sort      Int      @default(0)
+  createdAt DateTime @default(now())
+
+  @@index([challanId, sort])
 }
 
 model ChallanLine {

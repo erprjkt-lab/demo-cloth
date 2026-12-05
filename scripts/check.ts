@@ -13,8 +13,7 @@ const challan = (lumps: string[]) => ({
   catalogId: "c1",
   fabricDetail: "",
   remarks: "",
-  designPhotoUrl: null,
-  designPhotoId: null,
+  photos: [],
   lines: [line(lumps)],
 });
 

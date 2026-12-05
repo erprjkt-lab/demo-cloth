@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import dayjs from "dayjs";
 import { DeleteOutlined, DownOutlined, PlusOutlined } from "@ant-design/icons";
 import { Alert, App, Button, Card, Col, DatePicker, Divider, Dropdown, Form, Input, InputNumber, Modal, Row, Select, Space, Typography } from "antd";
-import { PhotoInput, type Photo } from "@/components/PhotoInput";
+import { PhotoInput, PhotosInput, type ListPhoto, type Photo } from "@/components/PhotoInput";
 import { Ledger, MasterPicker, PageHeader, useScreen } from "@/components/ui";
 import type { MasterOption } from "@/lib/masters";
 import { challanUrl, type ChallanPaper } from "@/lib/download";
@@ -37,7 +37,7 @@ type EditJob = {
   notes: string;
   date: string | null;
   fabricDetail: string;
-  photo: Photo;
+  photos: ListPhoto[];
   lines: { designId: string; partId: string; lumps: string[] }[];
 };
 
@@ -80,7 +80,8 @@ export function JobForm({
   const [pieces, setPieces] = useState<number | null>(job?.pieces ?? null);
   const [dueDate, setDueDate] = useState<string | null>(job?.dueDate ?? null);
   const [notes, setNotes] = useState(job?.notes ?? "");
-  const [photo, setPhoto] = useState<Photo>(job?.photo ?? null);
+  const [photos, setPhotos] = useState<ListPhoto[]>(job?.photos ?? []);
+  const [photosBusy, setPhotosBusy] = useState(false); // saving mid-upload would drop the rest
   const [lines, setLines] = useState<Line[]>(() => (job?.lines.length ? job.lines.map((l) => ({ ...l, key: nextKey.current++ })) : [newLine()]));
   const [focus, setFocus] = useState("");
   const [error, setError] = useState("");
@@ -181,8 +182,7 @@ export function JobForm({
         jobberId,
         catalogId,
         fabricDetail,
-        designPhotoUrl: photo?.url ?? null,
-        designPhotoId: photo?.publicId ?? null,
+        photos,
         // Blank lump boxes are ignored; the server recomputes everything anyway.
         lines: lines.map((l) => ({ designId: l.designId, partId: l.partId, lumps: l.lumps.filter((m) => m.trim()) })),
       };
@@ -392,10 +392,10 @@ export function JobForm({
         + Add colour / part
       </Button>
 
-      <Card title="Photo and remarks" style={{ marginBottom: 16 }}>
+      <Card title="Photos and remarks" style={{ marginBottom: 16 }}>
         <Form layout="vertical">
-          <Form.Item label="Design photo">
-            <PhotoInput value={photo} onChange={setPhoto} />
+          <Form.Item label="Design photos">
+            <PhotosInput value={photos} onChange={setPhotos} onBusy={setPhotosBusy} />
           </Form.Item>
           <Form.Item label="Remarks" style={{ marginBottom: 0 }}>
             <Input.TextArea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
@@ -458,7 +458,7 @@ export function JobForm({
         <Button
           type={canApprove && draft ? "default" : "primary"}
           loading={pending && mode === "save"}
-          disabled={pending}
+          disabled={pending || photosBusy}
           onClick={() => submit("save")}
           style={{ height: 48, paddingInline: phone ? 12 : 20, fontSize: 15, flex: phone ? 1 : undefined }}
         >
@@ -468,7 +468,7 @@ export function JobForm({
           <>
             <Button
               loading={pending && mode === "approve"}
-              disabled={pending}
+              disabled={pending || photosBusy}
               onClick={() => submit("approve")}
               style={{ height: 48, paddingInline: phone ? 12 : 20, fontSize: 15, flex: phone ? 1 : undefined }}
             >
@@ -478,7 +478,7 @@ export function JobForm({
             <Dropdown
               trigger={["click"]}
               placement="topRight"
-              disabled={pending}
+              disabled={pending || photosBusy}
               menu={{
                 items: [
                   { key: "plain", label: "Challan with our header (blank paper)" },
