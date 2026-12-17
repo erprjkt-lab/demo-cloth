@@ -60,7 +60,7 @@ Sign in as the seeded admin and walk through:
 
 The app uses the developer plan's default for each. Changing one is a small code change, but do it before real data goes in.
 
-- [ ] **Lump limits**: currently 1–500 m per lump and at most 100 lumps per line (`src/lib/validation.ts`). Paper challans run 20–130 m.
+- [x] **Lump limits**: no upper limit per lump (owner's decision; at least 1 m, up to the database's 99,999,999.99 m) and at most 100 lumps per line (`src/lib/validation.ts`).
 - [ ] **Roles**: STAFF can do everything except manage users and delete. Is that what "multiple access" means?
 - [ ] **Challan structure**: one challan holds several colour × part lines, like the paper challan.
 - [ ] **Partial transfer**: moved lumps go to a new challan linked to the original, and the original keeps the rest.

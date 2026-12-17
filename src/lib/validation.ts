@@ -13,9 +13,8 @@ export const masterSchema = z.object({
   sort: z.coerce.number().int().min(0).max(999).default(0),
 });
 
-// ponytail: guessed limits (paper lumps run 20-130 m); confirm with the owner.
+// No upper limit on a lump (owner's call): only what the database column holds, 8 digits before the point.
 export const LUMP_MIN = 1;
-export const LUMP_MAX = 500;
 export const MAX_LUMPS_PER_LINE = 100;
 
 // Form libraries send undefined/null for untouched fields, so optional ones accept both.
@@ -105,8 +104,8 @@ export function sizeTotal(sizes: Partial<Record<string, number>>) {
 export const meterSchema = z
   .string()
   .trim()
-  .regex(/^\d{1,4}(\.\d{1,2})?$/, "Meters must be a number with up to 2 decimals")
-  .refine((m) => toCents(m) >= LUMP_MIN * 100 && toCents(m) <= LUMP_MAX * 100, `Each lump must be ${LUMP_MIN}–${LUMP_MAX} m`);
+  .regex(/^\d{1,8}(\.\d{1,2})?$/, "Meters must be a number with up to 2 decimals")
+  .refine((m) => toCents(m) >= LUMP_MIN * 100, `Each lump must be at least ${LUMP_MIN} m`);
 
 export const challanSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date is required"),

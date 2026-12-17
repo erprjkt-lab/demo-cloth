@@ -18,8 +18,9 @@ const challan = (lumps: string[]) => ({
   lines: [line(lumps)],
 });
 
-// The prototype bug: CH-0010 saved 49,535,449 m.
-assert.equal(challanSchema.safeParse(challan(["49535449"])).success, false);
+// No upper limit on a lump (owner's call), only the column's 8 digits before the point.
+assert.equal(challanSchema.safeParse(challan(["750", "12500.5", "49535449"])).success, true);
+assert.equal(challanSchema.safeParse(challan(["123456789"])).success, false);
 assert.equal(challanSchema.safeParse(challan(["0.5"])).success, false);
 assert.equal(challanSchema.safeParse(challan(["12.345"])).success, false);
 assert.equal(challanSchema.safeParse(challan(["abc"])).success, false);
