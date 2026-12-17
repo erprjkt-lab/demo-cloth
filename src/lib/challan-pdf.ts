@@ -84,6 +84,8 @@ function drawChallan(kit: Kit, job: ChallanJob, c: Challan, printed: boolean, s:
     .sort((a, b) => a.design.localeCompare(b.design) || a.partSort - b.partSort)
     .map((l) => ({ title: `${l.design} ${l.part}`, lumps: l.lumps, total: sumMeters(l.lumps) }));
   const all = lines.flatMap((l) => l.lumps);
+  // A lump column: its number and its meters side by side, wider when a lump runs to many digits.
+  const lumpW = Math.max(LUMP_W, 23 + Math.max(0, ...all.map((m) => d.width(m, 9.5))));
 
   const logo = kit.logo;
   if (logo) d.unscaled(() => letterhead(d, logo));
@@ -155,7 +157,7 @@ function drawChallan(kit: Kit, job: ChallanJob, c: Challan, printed: boolean, s:
   for (const row of rows) {
     const full = row[0].lumps.length > BIG;
     const bw = full ? CW : (CW - GAP) / 2;
-    const per = Math.max(1, Math.floor((bw - 16) / LUMP_W));
+    const per = Math.max(1, Math.floor((bw - 16) / lumpW));
     const h = Math.max(...row.map((l) => blockHeight(l.lumps.length, per)));
     d.ensure(h + GAP);
     row.forEach((l, k) => fabricBlock(d, L + k * (bw + GAP), d.y, bw, h, l, per));
@@ -292,7 +294,7 @@ const ROW = 13.5;
 const BIG = 40;
 const HEAD = 20;
 const FOOT = 20;
-const LUMP_W = 52; // one lump column: "20." and "131.50" side by side
+const LUMP_W = 52; // narrowest lump column: "20." and "131.50" side by side
 const blockHeight = (lumps: number, per: number) => HEAD + 6 + Math.ceil(lumps / per) * ROW + 4 + FOOT;
 
 function fabricBlock(d: Doc, x: number, y: number, w: number, h: number, l: { title: string; lumps: string[]; total: string }, per: number) {
