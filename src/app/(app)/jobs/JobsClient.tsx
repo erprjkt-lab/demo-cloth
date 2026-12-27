@@ -283,7 +283,7 @@ export function JobsClient({
 
       <JobViewDrawer
         job={shown}
-        asPage={!!detailId}
+        as={detailId ? "page" : "drawer"}
         role={role}
         canModify={perms.includes("modify")}
         canApprove={canApprove}
@@ -309,9 +309,10 @@ export function JobsClient({
   );
 }
 
-function JobViewDrawer({
+/** A job's card: as a side drawer (Job Work list), its own page, or inline in a popup elsewhere. */
+export function JobViewDrawer({
   job,
-  asPage,
+  as = "drawer",
   role,
   canModify,
   canApprove,
@@ -322,8 +323,8 @@ function JobViewDrawer({
   onClose,
 }: {
   job: JobRow | null;
-  /** On its own page: a card instead of a drawer, no close button. */
-  asPage?: boolean;
+  /** page: a card with no close button. inline: just the card's content, for a popup to hold. */
+  as?: "drawer" | "page" | "inline";
   role: Role;
   canModify: boolean;
   canApprove: boolean;
@@ -469,7 +470,7 @@ function JobViewDrawer({
                 <JobStatusDot status={job.status} label={turn ? `${JOB_STATUS[job.status].label} · ${turn}` : undefined} />
               </span>
             </div>
-            {!asPage && (
+            {as !== "page" && (
               <Button type="text" aria-label="Close" style={{ width: 44, height: 44 }} icon={<CloseOutlined style={{ color: "#475569" }} />} onClick={onClose} />
             )}
           </div>
@@ -691,7 +692,8 @@ function JobViewDrawer({
     </>
   );
 
-  if (asPage)
+  if (as === "inline") return content;
+  if (as === "page")
     return job ? (
       <Card styles={{ body: { padding: 0 } }} style={{ maxWidth: 860 }}>
         {content}

@@ -9,6 +9,7 @@ import { pushToJobber, pushToUser } from "@/lib/push";
 import { activeMasters } from "@/lib/masters";
 import { z } from "zod";
 import { firstError, newJobSchema, photoSchema, qcSchema, sumMeters } from "@/lib/validation";
+import { loadJobs } from "./load";
 
 type Result = { error?: string };
 const toDate = (d: string | null) => (d ? new Date(`${d}T00:00:00Z`) : null);
@@ -203,6 +204,12 @@ export async function deleteJob(id: string): Promise<Result> {
   await db.jobWork.update({ where: { id }, data: { deletedAt: new Date() } });
   revalidatePath("/jobs");
   return {};
+}
+
+/** One job as the Job Work list has it (same access rules), for the view-only job card on other pages. */
+export async function getJobRow(id: string) {
+  const { rows } = await loadJobs(id);
+  return rows[0] ?? null;
 }
 
 /** Everything the View drawer shows: status history and the fabric sent with the job. */

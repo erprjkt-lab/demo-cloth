@@ -237,14 +237,17 @@ export function estimatePieces(lines: { designId?: string; partId?: string; lump
   return total;
 }
 
-export type HoldingCell = { m: string; jobber: string };
+/** jobs: the jobs that fabric went out on, whose cards open from the cell. */
+export type HoldingCell = { m: string; jobber: string; jobs?: { id: string; no: string }[] };
 
 /**
  * Catalogue "By design & part": one row per design when each of its parts is with a single
  * jobber ("Top 78.00 (Apex) · Pant 70.00 (Surendra)"); a design whose same part is split between
  * jobbers keeps one row per jobber, so who holds how much stays clear.
  */
-export function groupHoldings(rows: { designId: string; design: string; jobber: string; meters: Record<string, string[]> }[]) {
+export function groupHoldings(
+  rows: { designId: string; design: string; jobber: string; meters: Record<string, string[]>; jobs?: Record<string, { id: string; no: string }[]> }[],
+) {
   const byDesign = new Map<string, typeof rows>();
   for (const r of rows) byDesign.set(r.designId, [...(byDesign.get(r.designId) ?? []), r]);
   const out: { key: string; design: string; jobbers: string; cells: Record<string, HoldingCell>; total: string }[] = [];
@@ -253,7 +256,7 @@ export function groupHoldings(rows: { designId: string; design: string; jobber: 
     const split = new Set(parts).size < parts.length;
     for (const g of split ? rs.map((r) => [r]) : [rs]) {
       const cells: Record<string, HoldingCell> = {};
-      for (const r of g) for (const [p, m] of Object.entries(r.meters)) cells[p] = { m: sumMeters(m), jobber: r.jobber };
+      for (const r of g) for (const [p, m] of Object.entries(r.meters)) cells[p] = { m: sumMeters(m), jobber: r.jobber, ...(r.jobs?.[p] && { jobs: r.jobs[p] }) };
       out.push({
         key: `${designId}:${g.map((r) => r.jobber).join("+")}`,
         design: g[0].design,
