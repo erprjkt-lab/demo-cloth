@@ -8,7 +8,7 @@ import { sumMeters } from "./validation";
 export const challanRowInclude = {
   jobber: { select: { name: true } },
   catalog: { select: { name: true, volume: true } },
-  jobWork: { select: { id: true, no: true, title: true } },
+  jobWork: { select: { id: true, no: true, title: true, deletedAt: true } },
   createdBy: { select: { name: true } },
   lines: { select: { designId: true, partId: true, lumps: { select: { meters: true } } } },
 } satisfies Prisma.ChallanInclude;

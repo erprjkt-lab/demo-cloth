@@ -150,6 +150,8 @@ console.log("check: qc rework pieces passed");
   assert.equal(split.length, 2); // Top held by two jobbers → one row each
   assert.deepEqual(split.map((r) => [r.jobbers, r.total]), [["Apex", "50.00"], ["Meet", "38.00"]]);
   assert.equal(groupHoldings([h("red", "A", { top: ["1"] }), h("blue", "A", { top: ["2"] })]).length, 2); // designs never merge
+  const jobs = [{ id: "j1", no: "JW-0001" }];
+  assert.deepEqual(groupHoldings([{ ...h("red", "A", { top: ["1"] }), jobs: { top: jobs } }])[0].cells.top.jobs, jobs); // the cell's challans
 }
 console.log("check: catalogue holdings grouping passed");
 

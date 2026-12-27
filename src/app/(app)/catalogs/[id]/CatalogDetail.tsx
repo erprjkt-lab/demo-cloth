@@ -5,6 +5,7 @@ import { EditOutlined } from "@ant-design/icons";
 import { Button, Card, Col, Descriptions, Image, Row, Table, Tabs, Tag } from "antd";
 import { DataTable, Ledger, PageHeader } from "@/components/ui";
 import { ChallanTable } from "@/components/ChallanTable";
+import { JobCardPopup, type CardJob } from "../../jobs/JobCardPopup";
 import type { ChallanRow } from "@/lib/rows";
 import type { MasterOption } from "@/lib/masters";
 import { SIZE_LABEL, SIZES, type HoldingCell } from "@/lib/validation";
@@ -12,19 +13,27 @@ import { CatalogDrawer, type CatalogInput } from "../CatalogDrawer";
 
 /** Meters per part, keyed by part id. */
 type Holding = { key: string; design: string; jobbers: string; cells: Record<string, HoldingCell>; total: string };
+/** One job's photos. no: its JW number (the challan's, if it has no job); jobId opens its card. */
+type JobPhotos = { id: string; no: string; jobId?: string; jobber: string; photos: string[] };
 
 export function CatalogDetail({
   catalog: c,
   canModify,
+  canOpenJob,
+  role,
   types,
   allParts,
   parts,
   holdings,
   jobbers,
   challans,
+  jobPhotos,
 }: {
   catalog: CatalogInput & { designCount: number; totalPieces: number | null };
   canModify: boolean;
+  /** Jobber names in the holdings open the job card (needs Job Work access). */
+  canOpenJob: boolean;
+  role: "ADMIN" | "STAFF" | "JOBBER";
   types: MasterOption[];
   /** Every part, for the edit drawer and the per-piece figures. */
   allParts: MasterOption[];
@@ -33,9 +42,30 @@ export function CatalogDetail({
   holdings: Holding[];
   jobbers: { jobber: string; meters: string }[];
   challans: ChallanRow[];
+  jobPhotos: JobPhotos[];
 }) {
   const [editing, setEditing] = useState<CatalogInput | undefined>();
+  const [cardJobs, setCardJobs] = useState<CardJob[] | null>(null);
   const title = `${c.name} ${c.volume ?? ""}`.trim();
+  // The catalogue's own photos, then the job cards' (captioned with the jobber, tagged with the job).
+  const photos = [
+    ...c.photos.map((p) => ({ url: p.url, caption: p.caption, job: undefined as JobPhotos | undefined })),
+    ...jobPhotos.flatMap((r) => r.photos.map((url) => ({ url, caption: r.jobber, job: r }))),
+  ];
+  // A jobber's name in the holdings: opens the card of the job(s) that fabric went out on, view only.
+  const jobberLink = (cell: HoldingCell) =>
+    canOpenJob && cell.jobs?.length ? (
+      <a
+        role="button"
+        title="Open the job"
+        style={{ color: "#0369A1", textDecoration: "underline", textUnderlineOffset: 2 }}
+        onClick={() => setCardJobs(cell.jobs!)}
+      >
+        {cell.jobber}
+      </a>
+    ) : (
+      cell.jobber
+    );
 
   return (
     <>
@@ -52,7 +82,7 @@ export function CatalogDetail({
       />
 
       <Row gutter={12} style={{ marginBottom: 12 }}>
-        <Col xs={24} lg={c.photos.length ? 16 : 24}>
+        <Col xs={24} lg={photos.length ? 16 : 24}>
           <Card style={{ height: "100%" }}>
             <Descriptions
               size="small"
@@ -106,24 +136,35 @@ export function CatalogDetail({
             />
           </Card>
         </Col>
-        {c.photos.length > 0 && (
+        {photos.length > 0 && (
           <Col xs={24} lg={8}>
             {/* Equal squares, three to a row; design photos carry the design's name. Tap to see it whole.
-                Two rows show; more photos scroll inside the box, so it never grows. */}
-            <Card style={{ height: "100%" }} title={`Photos (${c.photos.length})`}>
+                Two rows show; more photos scroll inside the box, so it never grows. Job photos carry their
+                job number at the top left; loading="lazy" fetches a photo only as it scrolls near, so a
+                catalogue with hundreds of jobs stays light. */}
+            <Card style={{ height: "100%" }} title={`Photos (${photos.length})`}>
               <Image.PreviewGroup>
                 <div
                   style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, maxWidth: 520, maxHeight: 262, overflowY: "auto", paddingRight: 4 }}
                 >
-                  {c.photos.map((p, i) => (
-                    <figure key={`${i}:${p.url}`} style={{ margin: 0, minWidth: 0 }}>
+                  {photos.map((p, i) => (
+                    <figure key={`${i}:${p.url}`} style={{ margin: 0, minWidth: 0, position: "relative" }}>
+                      {p.job &&
+                        (canOpenJob && p.job.jobId ? (
+                          <a role="button" title="Open the job" style={jobTag} onClick={() => setCardJobs([{ id: p.job!.jobId!, no: p.job!.no }])}>
+                            {p.job.no}
+                          </a>
+                        ) : (
+                          <span style={jobTag}>{p.job.no}</span>
+                        ))}
                       <Image
                         src={p.url}
                         alt={p.caption ?? title}
+                        loading="lazy"
                         width="100%"
                         style={{ aspectRatio: "1 / 1", objectFit: "cover", borderRadius: 8, background: "#F1F5F9", border: "1px solid #E2E8F0" }}
                       />
-                      {c.photos.some((x) => x.caption) && (
+                      {photos.some((x) => x.caption) && (
                         <figcaption style={{ fontSize: 12, color: "#475569", marginTop: 4, textAlign: "center", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", minHeight: 18 }}>
                           {p.caption ?? ""}
                         </figcaption>
@@ -162,7 +203,7 @@ export function CatalogDetail({
                         const c = h.cells[p.id];
                         return c ? (
                           <span style={{ whiteSpace: "nowrap" }}>
-                            <Ledger>{c.m}</Ledger> <span style={{ color: "#475569" }}>({c.jobber})</span>
+                            <Ledger>{c.m}</Ledger> <span style={{ color: "#475569" }}>({jobberLink(c)})</span>
                           </span>
                         ) : (
                           "—"
@@ -181,7 +222,7 @@ export function CatalogDetail({
                           <span key={p.id} style={{ fontSize: 14, color: "#334155" }}>
                             <b style={{ fontWeight: 700, color: "#0F172A" }}>{p.name}</b>{" "}
                             <span style={{ fontVariantNumeric: "tabular-nums" }}>{h.cells[p.id].m} m</span>{" "}
-                            <span style={{ color: "#475569" }}>· {h.cells[p.id].jobber}</span>
+                            <span style={{ color: "#475569" }}>· {jobberLink(h.cells[p.id])}</span>
                           </span>
                         ))}
                       <span style={{ fontSize: 14, paddingTop: 4, borderTop: "1px dashed #E2E8F0" }}>
@@ -208,11 +249,30 @@ export function CatalogDetail({
                 />
               ),
             },
-            { key: "challans", label: `Fabric sent (${challans.length})`, children: <ChallanTable rows={challans} hide={["catalog"]} /> },
+            { key: "challans", label: `Fabric sent (${challans.length})`, children: (
+                <ChallanTable rows={challans} hide={["catalog"]} onOpenJob={canOpenJob ? (r) => setCardJobs([{ id: r.jobId!, no: r.job ?? r.no }]) : undefined} />
+              ),
+            },
           ]}
         />
 
       <CatalogDrawer catalog={editing} types={types} parts={allParts} onClose={() => setEditing(undefined)} />
+      <JobCardPopup jobs={cardJobs} role={role} onClose={() => setCardJobs(null)} />
     </>
   );
 }
+
+/** The job number on a job photo: small, top left. */
+const jobTag: React.CSSProperties = {
+  position: "absolute",
+  top: 4,
+  left: 4,
+  zIndex: 1,
+  fontSize: 11,
+  lineHeight: "16px",
+  fontWeight: 600,
+  padding: "0 5px",
+  borderRadius: 4,
+  color: "#fff",
+  background: "rgba(15, 23, 42, 0.72)",
+};
